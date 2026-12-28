@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="scan_document_title">扫描 %1$s</string>
+  <string name="scan_close">关闭</string>
+  <string name="scan_torch_on">打开补光灯</string>
+  <string name="scan_torch_off">关闭补光灯</string>
+  <string name="scan_shutter">扫描这一页</string>
+  <string name="scan_hint_searching">将镜头对准纸张</string>
+  <string name="scan_hint_found">已找到页面</string>
+  <string name="scan_hint_saving">正在校正页面…</string>
+  <string name="scan_failed">页面未能保存。请确认手机有剩余空间，然后重试。</string>
+  <string name="scan_permission_title">允许使用相机</string>
+  <string name="scan_permission_text">相机仅用于扫描页面。扫描件只保存在这台手机上，本应用没有联网权限。</string>
+  <string name="scan_permission_allow">允许使用相机</string>
+  <string name="scan_permission_settings">打开设置</string>
+  <string name="scan_unavailable_title">无法打开相机</string>
+  <string name="scan_unavailable_text">相机可能正被其他应用使用。请关闭该应用后重试。</string>
+  <string name="scan_retry">重试</string>
+</resources>

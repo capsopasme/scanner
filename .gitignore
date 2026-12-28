@@ -1,0 +1,13 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+.DS_Store
+captures/
+
+# Signing material must never be committed; CI reads it from repository secrets.
+*.jks
+*.keystore
+keystore.properties

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="library_title">Documents</string>
+  <string name="library_scan">Scan</string>
+  <!-- Page count, then time or date: "3 pages · 14:30" -->
+  <string name="library_meta">%1$s · %2$s</string>
+  <plurals name="library_pages">
+    <item quantity="one">%1$d page</item>
+    <item quantity="other">%1$d pages</item>
+  </plurals>
+  <string name="library_empty_title">Scan your first page</string>
+  <string name="library_empty_text">Lay it on a table that contrasts with the paper. The app finds the edges and straightens it.</string>
+
+  <string name="document_back">Back</string>
+  <string name="document_more">More options</string>
+  <string name="document_page">Page %1$d of %2$d</string>
+  <string name="document_add_page">Add page</string>
+  <string name="document_share">Share PDF</string>
+  <string name="document_exporting">Making PDF…</string>
+  <string name="document_delete">Delete</string>
+  <string name="document_delete_title">Delete this document?</string>
+  <string name="document_delete_text">“%1$s” and all its pages will be deleted from this phone. This can\'t be undone.</string>
+  <string name="document_cancel">Cancel</string>
+  <string name="document_export_failed_title">The PDF couldn\'t be made</string>
+  <string name="document_export_failed_text">Check that the phone has free space, then try again.</string>
+  <string name="document_ok">OK</string>
+</resources>

@@ -1,0 +1,85 @@
+package com.capsopasme.scanner.core.data
+
+import android.content.Context
+import androidx.room3.Room
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import dagger.Binds
+import dagger.Module
+import dagger.Provides
+import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
+import dagger.hilt.components.SingletonComponent
+import java.io.File
+import java.time.Clock
+import javax.inject.Qualifier
+import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+
+/** Lives as long as the app, for work that must outlast the screen that started it. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class ApplicationScope
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class IoDispatcher
+
+/** Where a photo waits between the shutter and [DocumentRepository.addPage]. */
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class CaptureFolder
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+internal annotation class ExportFolder
+
+@Module
+@InstallIn(SingletonComponent::class)
+internal interface DataModule {
+    @Binds
+    fun documentRepository(implementation: DefaultDocumentRepository): DocumentRepository
+
+    @Binds
+    fun documentExporter(implementation: DefaultDocumentExporter): DocumentExporter
+
+    companion object {
+        @Provides
+        @Singleton
+        fun database(@ApplicationContext context: Context, @IoDispatcher io: CoroutineDispatcher): ScannerDatabase =
+            Room.databaseBuilder<ScannerDatabase>(context, ScannerDatabase.FILE_NAME)
+                .setDriver(BundledSQLiteDriver())
+                .setQueryCoroutineContext(io)
+                .build()
+
+        @Provides
+        fun documentDao(database: ScannerDatabase): DocumentDao = database.documents()
+
+        @Provides
+        @Singleton
+        fun pageFiles(@ApplicationContext context: Context, @CaptureFolder captures: File) =
+            PageFiles(File(context.filesDir, "pages"), captures)
+
+        @Provides
+        @CaptureFolder
+        fun captureFolder(@ApplicationContext context: Context) = File(context.cacheDir, "captures")
+
+        @Provides
+        @ExportFolder
+        fun exportFolder(@ApplicationContext context: Context) = File(context.cacheDir, "exports")
+
+        @Provides
+        fun clock(): Clock = Clock.systemDefaultZone()
+
+        @Provides
+        @IoDispatcher
+        fun ioDispatcher(): CoroutineDispatcher = Dispatchers.IO
+
+        @Provides
+        @Singleton
+        @ApplicationScope
+        fun applicationScope(): CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    }
+}

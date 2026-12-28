@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""Drives an installed build from the outside, the way a finger would.
+
+The device tests run on the debug build. This covers what they cannot: the shrunk release build, where
+a missing keep rule only shows once the code runs.
+"""
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ElementTree
+from pathlib import Path
+
+PACKAGE = "com.capsopasme.scanner"
+
+
+def adb(*arguments: str) -> str:
+    return subprocess.run(["adb", *arguments], check=True, capture_output=True, text=True).stdout
+
+
+def find(label: str):
+    """The centre of the enabled element with this text or description, or None."""
+    try:
+        adb("shell", "uiautomator", "dump", "/data/local/tmp/ui.xml")
+        tree = ElementTree.fromstring(adb("shell", "cat", "/data/local/tmp/ui.xml"))
+    except (subprocess.CalledProcessError, ElementTree.ParseError):
+        return None  # The screen was changing while it was read.
+    for node in tree.iter("node"):
+        if label in (node.get("text"), node.get("content-desc")) and node.get("enabled") == "true":
+            left, top, right, bottom = map(int, re.findall(r"\d+", node.get("bounds")))
+            return (left + right) // 2, (top + bottom) // 2
+    return None
+
+
+def wait_for(label: str, seconds: int = 90):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if position := find(label):
+            return position
+        if not subprocess.run(["adb", "shell", "pidof", PACKAGE], capture_output=True).stdout.strip():
+            sys.exit(f"The app is not running any more while waiting for “{label}”")
+        time.sleep(1)
+    sys.exit(f"“{label}” never appeared")
+
+
+def tap(label: str):
+    x, y = wait_for(label)
+    adb("shell", "input", "tap", str(x), str(y))
+
+
+def screenshot(folder: Path, name: str):
+    picture = subprocess.run(["adb", "exec-out", "screencap", "-p"], check=True, capture_output=True).stdout
+    (folder / f"{name}.png").write_bytes(picture)
+
+
+def main():
+    apk, output = sys.argv[1], Path(sys.argv[2])
+    output.mkdir(parents=True, exist_ok=True)
+    adb("install", "-r", apk)
+    adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA")
+    adb("logcat", "-c")
+    try:
+        adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+        tap("Scan")
+        wait_for("Scan this page")
+        time.sleep(4)
+        screenshot(output, "release-viewfinder")
+        tap("Scan this page")
+        wait_for("Share PDF")
+        wait_for("Page 1 of 1")
+        screenshot(output, "release-document")
+        tap("Share PDF")
+        time.sleep(5)
+        screenshot(output, "release-share")
+        if "ScanViewModel" in adb("logcat", "-d", "-s", "ScanViewModel:W", "DocumentViewModel:W"):
+            sys.exit("The app logged a failure")
+        if "Skipped a frame" in adb("logcat", "-d", "-s", "LiveOutlineDetector:W"):
+            sys.exit("Live detection failed on some frames")
+    finally:
+        (output / "release-logcat.txt").write_text(adb("logcat", "-d", "-v", "time"))
+    print("The release build scans and shares.")
+
+
+if __name__ == "__main__":
+    main()
