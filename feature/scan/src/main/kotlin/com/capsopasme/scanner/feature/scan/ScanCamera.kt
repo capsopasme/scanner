@@ -35,6 +35,7 @@ import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** The camera as the scan screen needs it. */
@@ -43,6 +44,9 @@ internal interface ScanCamera : AutoCloseable {
 
     /** The page in the viewfinder, in upright coordinates. */
     val outline: StateFlow<Quad?>
+
+    /** Whether the page lies still enough to be photographed without being asked. */
+    val autoShutter: StateFlow<AutoShutter.State>
 
     /** Null until the camera is open. */
     val features: StateFlow<Features?>
@@ -61,7 +65,12 @@ internal interface ScanCamera : AutoCloseable {
     /** Stops looking for pages, for as long as something more important is running. */
     fun setDetectionPaused(paused: Boolean)
 
-    data class Features(val hasTorch: Boolean, val isTorchOn: Boolean)
+    data class Features(
+        val hasTorch: Boolean,
+        val isTorchOn: Boolean,
+        /** Page detection is off until the phone has cooled down. */
+        val isTooHot: Boolean = false,
+    )
 }
 
 internal class CameraUnavailable(cause: Throwable?) : Exception("No usable camera", cause)
@@ -81,6 +90,7 @@ internal class CameraXScanCamera @Inject constructor(
     private val _surfaceRequest = MutableStateFlow<SurfaceRequest?>(null)
     override val surfaceRequest = _surfaceRequest.asStateFlow()
     override val outline get() = analyzer.outline
+    override val autoShutter get() = analyzer.autoShutter
 
     private val _features = MutableStateFlow<ScanCamera.Features?>(null)
     override val features = _features.asStateFlow()
@@ -108,7 +118,8 @@ internal class CameraXScanCamera @Inject constructor(
 
     override suspend fun run(owner: LifecycleOwner) {
         val power = context.getSystemService(PowerManager::class.java)
-        val heatListener = PowerManager.OnThermalStatusChangedListener { analyzer.throttle.heat = Heat.of(it) }
+        val heat = MutableStateFlow(Heat.Normal)
+        val heatListener = PowerManager.OnThermalStatusChangedListener { heat.value = Heat.of(it) }
         val provider = try {
             ProcessCameraProvider.awaitInstance(context)
         } catch (e: IllegalStateException) {
@@ -125,9 +136,10 @@ internal class CameraXScanCamera @Inject constructor(
             }
             camera = opened
             // The light goes out by itself whenever the camera closes, so its state is always read back.
-            opened.cameraInfo.torchState.asFlow().collect { torch ->
-                _features.value = ScanCamera.Features(opened.cameraInfo.hasFlashUnit(), torch == TorchState.ON)
-            }
+            combine(opened.cameraInfo.torchState.asFlow(), heat) { torch, heat ->
+                analyzer.throttle.heat = heat
+                ScanCamera.Features(opened.cameraInfo.hasFlashUnit(), torch == TorchState.ON, heat == Heat.Critical)
+            }.collect { _features.value = it }
         } finally {
             power.removeThermalStatusListener(heatListener)
             analysis.clearAnalyzer()
@@ -149,6 +161,7 @@ internal class CameraXScanCamera @Inject constructor(
                 object : ImageCapture.OnImageSavedCallback {
                     override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                         // Cancelled while the photo was being written: nobody wants it any more.
+                        analyzer.onPhotoTaken()
                         if (continuation.isActive) continuation.resume(file) else file.delete()
                     }
 

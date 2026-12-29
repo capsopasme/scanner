@@ -33,6 +33,31 @@ Two findings are built into the code:
 - **The network needs crisp input.** Live frames of 1024 × 768 give 67% where 640 × 480 gives 57%, at the
   same speed, because everything is shrunk before any real work starts.
 
+## Taking photos automatically
+
+`AutoShutter` takes the photo once no corner has moved by more than 1.8% of the picture for 0.8 seconds.
+The page must also cover at least 12% of the picture and not be cut off by its edge.
+
+The limits come from a simulation: real photos were moved the way a hand sways and drifts, and the app's
+detector ran on every frame (90 photos held still and 30 moving past, three seconds each).
+
+| Movement allowed, for 0.8 s | Taken within 3 s | Outline accurate | Clearly wrong | Taken while moving |
+|---|---|---|---|---|
+| 1.2% | 28 of 90 | 93% | 7% | 0 of 30 |
+| **1.8%** | **54 of 90** | **89%** | **6%** | **0 of 30** |
+| 2.5% | 59 of 90 | 86% | 11% | 0 of 30 |
+| 1.8%, forgiving one stray outline | 63 of 90 | 82% | 13% | 0 of 30 |
+
+Waiting for stillness also filters out bad outlines, because wrong ones tend to jump around. That is why a
+stray outline starts the wait again: forgiving it doubles the share of wrong crops.
+
+After a photo, nothing is taken until the scene has changed, so one page is never taken twice. The scene is
+reduced to 16 by 12 brightness averages, corrected for exposure. Hand sway changes them by up to 6 levels;
+moving to another page changes them by at least 11, and usually more than 20. The limit is 12.
+
+All of this is calibrated on simulated movement. The constants in `AutoShutter` are the place to adjust how
+eager it feels in the hand.
+
 ## Staying cool
 
 `AnalysisThrottle` starts at most ten detections a second and rests 1.5 times as long as each one took, so

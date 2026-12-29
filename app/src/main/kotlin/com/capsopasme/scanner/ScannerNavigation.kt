@@ -19,6 +19,8 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import com.capsopasme.scanner.feature.editor.CropKey
+import com.capsopasme.scanner.feature.editor.cropEntry
 import com.capsopasme.scanner.feature.library.DocumentKey
 import com.capsopasme.scanner.feature.library.LibraryKey
 import com.capsopasme.scanner.feature.library.libraryEntries
@@ -42,13 +44,16 @@ fun ScannerNavigation() {
         entryProvider = entryProvider {
             libraryEntries(
                 onScan = { documentId -> backStack.open(ScanKey(documentId)) },
+                onRetake = { documentId, pageId -> backStack.open(ScanKey(documentId, replacePageId = pageId)) },
+                onAdjust = { pageId -> backStack.open(CropKey(pageId)) },
                 onOpen = { documentId -> backStack.open(DocumentKey(documentId)) },
                 onBack = { backStack.pop() },
             )
             scanEntry(
                 onClose = { backStack.pop() },
-                onSaved = { documentId -> backStack.showSaved(documentId) },
+                onSaved = { documentId, reviewPageId -> backStack.showSaved(documentId, reviewPageId) },
             )
+            cropEntry(onClose = { backStack.pop() })
         },
     )
 }
@@ -62,10 +67,14 @@ internal fun NavBackStack<NavKey>.pop() {
     if (size > 1) removeAt(lastIndex)
 }
 
-/** Leaves the camera for the document, which is already underneath when a page was added to it. */
-internal fun NavBackStack<NavKey>.showSaved(documentId: String) {
+/**
+ * Leaves the camera for the document, which is already underneath when a page was added to it. A page in
+ * which no outline was found opens on top, ready for its corners to be set.
+ */
+internal fun NavBackStack<NavKey>.showSaved(documentId: String, reviewPageId: String? = null) {
     if (lastOrNull() is ScanKey) removeAt(lastIndex)
     open(DocumentKey(documentId))
+    if (reviewPageId != null) open(CropKey(reviewPageId))
 }
 
 private const val ENTER_MS = 280

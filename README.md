@@ -11,7 +11,7 @@ library tries to add another.
 | Phase | Contents | |
 |---|---|---|
 | 1 | Live edge detection, shutter, light, automatic crop, document list, PDF sharing, CI | ✅ |
-| 2 | Auto-capture, batch mode, corner editing with a loupe, retake, gallery import | |
+| 2 | Auto-capture, batch mode, corner editing with a loupe, retake, gallery import | ✅ |
 | 3 | Filters, brightness, contrast, rotation, deskew | |
 | 4 | Page reordering, folders, tags, rename, undo | |
 | 5 | On-device OCR (PP-OCRv6 small), copy text, full-text search | |
@@ -46,7 +46,8 @@ core/data         database, page files, export
 core/vision       page detection and flattening (OpenCV)
 core/pdf          PDF writer, plain Kotlin
 core/ui           theme, icons, the page outline
-feature/scan      camera screen
+feature/scan      camera screen: auto-capture, batch mode, import
+feature/editor    corner editor
 feature/library   document list and document screens
 build-logic       settings shared by all modules
 ```

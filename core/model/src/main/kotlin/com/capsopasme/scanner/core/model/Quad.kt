@@ -56,11 +56,39 @@ data class Quad(
         bottomLeft.lerp(to.bottomLeft, fraction),
     )
 
+    /** This outline with one corner moved, and everything kept inside the image. */
+    fun withCorner(index: Int, point: NormPoint): Quad {
+        val moved = corners.toMutableList()
+        moved[index] = NormPoint(point.x.coerceIn(0f, 1f), point.y.coerceIn(0f, 1f))
+        return Quad(moved[0], moved[1], moved[2], moved[3])
+    }
+
+    /**
+     * Whether a page can be cropped with this outline: its corners run clockwise without a dent, and
+     * neither a corner nor a side is so small that nothing would be left of the page.
+     */
+    val isCroppable: Boolean
+        get() {
+            for (i in 0 until CORNER_COUNT) {
+                val a = this[i]
+                val b = this[(i + 1) % CORNER_COUNT]
+                val c = this[(i + 2) % CORNER_COUNT]
+                val cross = (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x)
+                if (a.distanceTo(b) < MIN_SIDE) return false
+                if (cross < MIN_CORNER_SINE * a.distanceTo(b) * b.distanceTo(c)) return false
+            }
+            return true
+        }
+
     /** Compact text form, used to store the outline with its page. */
     fun encode(): String = corners.joinToString(";") { "${it.x},${it.y}" }
 
     companion object {
         const val CORNER_COUNT = 4
+        private const val MIN_SIDE = 0.02f
+
+        /** Sine of about 8 degrees. */
+        private const val MIN_CORNER_SINE = 0.14f
 
         /** The whole image, used when no page outline was found. */
         val Full = Quad(NormPoint(0f, 0f), NormPoint(1f, 0f), NormPoint(1f, 1f), NormPoint(0f, 1f))

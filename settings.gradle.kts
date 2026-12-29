@@ -27,5 +27,6 @@ include(
     ":core:pdf",
     ":core:ui",
     ":feature:scan",
+    ":feature:editor",
     ":feature:library",
 )

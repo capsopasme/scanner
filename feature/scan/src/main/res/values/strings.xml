@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-  <string name="scan_document_title">Scan %1$s</string>
   <string name="scan_close">Close</string>
   <string name="scan_torch_on">Turn on light</string>
   <string name="scan_torch_off">Turn off light</string>
@@ -16,4 +15,22 @@
   <string name="scan_unavailable_title">The camera can\'t be opened</string>
   <string name="scan_unavailable_text">Another app may be using it. Close that app and try again.</string>
   <string name="scan_retry">Try again</string>
+  <string name="scan_auto">Auto</string>
+  <string name="scan_auto_description">Take photos automatically</string>
+  <string name="scan_mode_single">Single</string>
+  <string name="scan_mode_batch">Batch</string>
+  <string name="scan_import">Import photos</string>
+  <string name="scan_done">Done</string>
+  <string name="scan_hint_hold">Hold still…</string>
+  <string name="scan_hint_next">Saved. Show the next page</string>
+  <string name="scan_hint_hot">The phone is warm, so page detection is resting. The shutter still works.</string>
+  <string name="scan_hint_importing">Importing photo %1$d of %2$d…</string>
+  <plurals name="scan_done_description">
+    <item quantity="one">Done, %1$d page</item>
+    <item quantity="other">Done, %1$d pages</item>
+  </plurals>
+  <plurals name="scan_import_failed">
+    <item quantity="one">%1$d photo couldn\'t be read and was left out.</item>
+    <item quantity="other">%1$d photos couldn\'t be read and were left out.</item>
+  </plurals>
 </resources>

@@ -16,7 +16,7 @@ android {
     defaultConfig {
         applicationId = "com.capsopasme.scanner"
         versionCode = providers.environmentVariable("VERSION_CODE").map(String::toInt).getOrElse(1)
-        versionName = "0.1.0"
+        versionName = "0.2.0"
     }
 
     androidResources {
@@ -78,6 +78,7 @@ androidComponents {
 dependencies {
     implementation(projects.core.data)
     implementation(projects.core.ui)
+    implementation(projects.feature.editor)
     implementation(projects.feature.library)
     implementation(projects.feature.scan)
     implementation(libs.androidx.activity.compose)
@@ -91,6 +92,7 @@ dependencies {
     testImplementation(libs.truth)
 
     debugImplementation(libs.compose.ui.test.manifest)
+    androidTestImplementation(libs.androidx.exifinterface)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.rules)

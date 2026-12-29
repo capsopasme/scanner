@@ -28,6 +28,7 @@ data class Document(
  */
 data class Page(
     val id: String,
+    val documentId: String,
     val original: File,
     val image: File,
     val outline: Quad,

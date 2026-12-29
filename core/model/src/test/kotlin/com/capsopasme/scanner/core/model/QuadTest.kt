@@ -35,4 +35,19 @@ class QuadTest {
         assertThat(quad.lerp(Quad.Full, 1f).maxCornerDistance(Quad.Full)).isWithin(1e-6f).of(0f)
         assertThat(quad.lerp(Quad.Full, 0f)).isEqualTo(quad)
     }
+
+    @Test
+    fun `a corner cannot leave the image`() {
+        assertThat(quad.withCorner(2, NormPoint(1.4f, -.2f)).bottomRight).isEqualTo(NormPoint(1f, 0f))
+        assertThat(quad.withCorner(2, NormPoint(.7f, .7f)).topLeft).isEqualTo(quad.topLeft)
+    }
+
+    @Test
+    fun `dented, crossed and flattened outlines cannot be cropped`() {
+        assertThat(quad.isCroppable).isTrue()
+        assertThat(Quad.Full.isCroppable).isTrue()
+        assertThat(quad.withCorner(2, NormPoint(.3f, .3f)).isCroppable).isFalse() // dented
+        assertThat(quad.withCorner(0, NormPoint(.95f, .6f)).isCroppable).isFalse() // crossed
+        assertThat(quad.copy(bottomRight = NormPoint(.9f, .21f), bottomLeft = NormPoint(.1f, .11f)).isCroppable).isFalse()
+    }
 }

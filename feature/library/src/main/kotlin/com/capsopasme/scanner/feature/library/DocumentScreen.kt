@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -13,9 +14,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
@@ -63,7 +65,13 @@ import com.capsopasme.scanner.core.model.Page
 import com.capsopasme.scanner.core.ui.R as UiR
 
 @Composable
-internal fun DocumentScreen(documentId: String, onAddPage: () -> Unit, onBack: () -> Unit) {
+internal fun DocumentScreen(
+    documentId: String,
+    onAddPage: () -> Unit,
+    onRetake: (pageId: String) -> Unit,
+    onAdjust: (pageId: String) -> Unit,
+    onBack: () -> Unit,
+) {
     val viewModel = hiltViewModel<DocumentViewModel, DocumentViewModel.Factory> { it.create(documentId) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -79,10 +87,15 @@ internal fun DocumentScreen(documentId: String, onAddPage: () -> Unit, onBack: (
     DocumentContent(
         document = state.document,
         isExporting = state.export == ExportState.Running,
-        onBack = onBack,
-        onAddPage = onAddPage,
-        onShare = viewModel::exportPdf,
-        onDelete = viewModel::delete,
+        actions = DocumentActions(
+            onBack = onBack,
+            onAddPage = onAddPage,
+            onShare = viewModel::exportPdf,
+            onDelete = viewModel::delete,
+            onAdjustPage = onAdjust,
+            onRetakePage = onRetake,
+            onDeletePage = viewModel::deletePage,
+        ),
     )
     if (state.export == ExportState.Failed) {
         AlertDialog(
@@ -94,67 +107,100 @@ internal fun DocumentScreen(documentId: String, onAddPage: () -> Unit, onBack: (
     }
 }
 
+internal class DocumentActions(
+    val onBack: () -> Unit = {},
+    val onAddPage: () -> Unit = {},
+    val onShare: () -> Unit = {},
+    val onDelete: () -> Unit = {},
+    val onAdjustPage: (pageId: String) -> Unit = {},
+    val onRetakePage: (pageId: String) -> Unit = {},
+    val onDeletePage: (pageId: String) -> Unit = {},
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun DocumentContent(
-    document: Document?,
-    isExporting: Boolean,
-    onBack: () -> Unit,
-    onAddPage: () -> Unit,
-    onShare: () -> Unit,
-    onDelete: () -> Unit,
-) {
+internal fun DocumentContent(document: Document?, isExporting: Boolean, actions: DocumentActions) {
     var isConfirmingDelete by rememberSaveable { mutableStateOf(false) }
+    var pageToDelete by rememberSaveable { mutableStateOf<String?>(null) }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
                 title = { Text(document?.title.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = {
-                    IconButton(onBack) {
+                    IconButton(actions.onBack) {
                         Icon(painterResource(UiR.drawable.ic_arrow_back), stringResource(R.string.document_back))
                     }
                 },
-                actions = { if (document != null) Menu(onDelete = { isConfirmingDelete = true }) },
+                actions = {
+                    if (document != null) {
+                        Menu(stringResource(R.string.document_more)) { close ->
+                            MenuItem(R.string.document_delete, UiR.drawable.ic_delete) {
+                                close()
+                                isConfirmingDelete = true
+                            }
+                        }
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.background,
                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                 ),
             )
         },
-        bottomBar = { if (document != null) Actions(isExporting, onAddPage, onShare) },
+        bottomBar = { if (document != null) Actions(isExporting, actions.onAddPage, actions.onShare) },
     ) { padding ->
-        if (document != null) Pages(document.pages, padding)
+        if (document != null) Pages(document.pages, padding, actions, onDeletePage = { pageToDelete = it })
     }
-    if (isConfirmingDelete && document != null) {
-        AlertDialog(
-            onDismissRequest = { isConfirmingDelete = false },
-            title = { Text(stringResource(R.string.document_delete_title)) },
-            text = { Text(stringResource(R.string.document_delete_text, document.title)) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        isConfirmingDelete = false
-                        onDelete()
-                    },
-                ) { Text(stringResource(R.string.document_delete), color = MaterialTheme.colorScheme.error) }
-            },
-            dismissButton = {
-                TextButton({ isConfirmingDelete = false }) { Text(stringResource(R.string.document_cancel)) }
-            },
+    if (document == null) return
+    if (isConfirmingDelete) {
+        ConfirmDelete(
+            title = stringResource(R.string.document_delete_title),
+            text = stringResource(R.string.document_delete_text, document.title),
+            onDismiss = { isConfirmingDelete = false },
+            onDelete = actions.onDelete,
+        )
+    }
+    val index = document.pages.indexOfFirst { it.id == pageToDelete }
+    if (index >= 0) {
+        ConfirmDelete(
+            title = stringResource(R.string.document_delete_page_title, index + 1),
+            text = stringResource(
+                if (document.pages.size > 1) R.string.document_delete_page_text else R.string.document_delete_last_page_text,
+            ),
+            onDismiss = { pageToDelete = null },
+            onDelete = { actions.onDeletePage(document.pages[index].id) },
         )
     }
 }
 
 @Composable
-private fun Pages(pages: List<Page>, padding: PaddingValues) {
+private fun ConfirmDelete(title: String, text: String, onDismiss: () -> Unit, onDelete: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text(text) },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    onDismiss()
+                    onDelete()
+                },
+            ) { Text(stringResource(R.string.document_delete), color = MaterialTheme.colorScheme.error) }
+        },
+        dismissButton = { TextButton(onDismiss) { Text(stringResource(R.string.document_cancel)) } },
+    )
+}
+
+@Composable
+private fun Pages(
+    pages: List<Page>,
+    padding: PaddingValues,
+    actions: DocumentActions,
+    onDeletePage: (pageId: String) -> Unit,
+) {
     val list = rememberLazyListState()
-    // After a page is added, show it.
-    var knownCount by rememberSaveable { mutableIntStateOf(pages.size) }
-    LaunchedEffect(pages.size) {
-        if (pages.size > knownCount) list.animateScrollToItem(pages.lastIndex)
-        knownCount = pages.size
-    }
+    ShowAddedPages(pages.size, list)
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize(),
@@ -182,35 +228,74 @@ private fun Pages(pages: List<Page>, padding: PaddingValues) {
                         .dropShadow(RectangleShape, Shadow(radius = 14.dp, color = Color.Black, alpha = .14f))
                         .background(MaterialTheme.colorScheme.surfaceContainer),
                 )
-                Text(
-                    "${index + 1}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 10.dp),
-                )
+                PageBar(index + 1, page.id, actions, onDeletePage)
+            }
+        }
+    }
+}
+
+/**
+ * On coming back from the camera, goes to the first page that was added. Pages can still be arriving then,
+ * so only the first one counts. A document opened for the first time stays at its start.
+ */
+@Composable
+private fun ShowAddedPages(pageCount: Int, list: LazyListState) {
+    var knownCount by rememberSaveable { mutableIntStateOf(0) }
+    var isSettled by remember { mutableStateOf(knownCount == 0) }
+    LaunchedEffect(pageCount) {
+        val firstAdded = knownCount
+        knownCount = pageCount
+        if (!isSettled && pageCount > firstAdded) {
+            isSettled = true
+            list.animateScrollToItem(firstAdded)
+        }
+    }
+}
+
+/** Under each page: its number, and what can be done with it. */
+@Composable
+private fun PageBar(number: Int, pageId: String, actions: DocumentActions, onDelete: (pageId: String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            "$number",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f).padding(start = 4.dp),
+        )
+        TextButton({ actions.onAdjustPage(pageId) }) {
+            ButtonLabel(UiR.drawable.ic_crop, stringResource(R.string.document_adjust))
+        }
+        Menu(stringResource(R.string.document_page_more, number)) { close ->
+            MenuItem(R.string.document_retake, UiR.drawable.ic_photo_camera) {
+                close()
+                actions.onRetakePage(pageId)
+            }
+            MenuItem(R.string.document_delete_page, UiR.drawable.ic_delete) {
+                close()
+                onDelete(pageId)
             }
         }
     }
 }
 
 @Composable
-private fun Menu(onDelete: () -> Unit) {
+private fun Menu(description: String, items: @Composable ColumnScope.(close: () -> Unit) -> Unit) {
     var isOpen by remember { mutableStateOf(false) }
     Box {
         IconButton({ isOpen = true }) {
-            Icon(painterResource(UiR.drawable.ic_more_vert), stringResource(R.string.document_more))
+            Icon(painterResource(UiR.drawable.ic_more_vert), description, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.document_delete)) },
-                leadingIcon = { Icon(painterResource(UiR.drawable.ic_delete), contentDescription = null) },
-                onClick = {
-                    isOpen = false
-                    onDelete()
-                },
-            )
-        }
+        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) { items { isOpen = false } }
     }
+}
+
+@Composable
+private fun MenuItem(text: Int, icon: Int, onClick: () -> Unit) {
+    DropdownMenuItem(
+        text = { Text(stringResource(text)) },
+        leadingIcon = { Icon(painterResource(icon), contentDescription = null) },
+        onClick = onClick,
+    )
 }
 
 @Composable

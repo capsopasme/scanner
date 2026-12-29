@@ -1,5 +1,6 @@
 package com.capsopasme.scanner.core.data
 
+import androidx.room3.AutoMigration
 import androidx.room3.ColumnInfo
 import androidx.room3.Dao
 import androidx.room3.Database
@@ -44,12 +45,15 @@ internal data class PageEntity(
     val width: Int,
     val height: Int,
     @ColumnInfo(name = "created_at") val createdAt: Long,
+    /** Goes up each time the page is cropped again, and names the image file it was written to. */
+    @ColumnInfo(defaultValue = "0") val revision: Int = 0,
 )
 
 internal data class DocumentRow(
     @Embedded val document: DocumentEntity,
     @ColumnInfo(name = "page_count") val pageCount: Int,
     @ColumnInfo(name = "cover_page_id") val coverPageId: String?,
+    @ColumnInfo(name = "cover_revision") val coverRevision: Int?,
 )
 
 internal data class DocumentWithPages(
@@ -63,7 +67,8 @@ internal interface DocumentDao {
         """
         SELECT d.*,
             (SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id) AS page_count,
-            (SELECT p.id FROM pages p WHERE p.document_id = d.id ORDER BY p.position LIMIT 1) AS cover_page_id
+            (SELECT p.id FROM pages p WHERE p.document_id = d.id ORDER BY p.position LIMIT 1) AS cover_page_id,
+            (SELECT p.revision FROM pages p WHERE p.document_id = d.id ORDER BY p.position LIMIT 1) AS cover_revision
         FROM documents d
         ORDER BY d.updated_at DESC
         """,
@@ -93,6 +98,22 @@ internal interface DocumentDao {
     @Query("DELETE FROM documents WHERE id = :id")
     suspend fun delete(id: String)
 
+    @Query("SELECT * FROM pages WHERE id = :id")
+    suspend fun page(id: String): PageEntity?
+
+    @Query("SELECT COUNT(*) FROM pages WHERE document_id = :documentId")
+    suspend fun pageCount(documentId: String): Int
+
+    @Query("DELETE FROM pages WHERE id = :id")
+    suspend fun deletePageRow(id: String)
+
+    /** Changes nothing and returns 0 when the page has been cropped again or deleted meanwhile. */
+    @Query(
+        "UPDATE pages SET outline = :outline, width = :width, height = :height, revision = revision + 1 " +
+            "WHERE id = :id AND revision = :revision",
+    )
+    suspend fun updateCrop(id: String, revision: Int, outline: String, width: Int, height: Int): Int
+
     @Query("SELECT id FROM pages")
     suspend fun pageIds(): List<String>
 
@@ -103,9 +124,38 @@ internal interface DocumentDao {
         insert(page.copy(position = nextPosition(page.documentId)))
         touch(page.documentId, page.createdAt)
     }
+
+    @Transaction
+    suspend fun recrop(page: PageEntity, outline: String, width: Int, height: Int, time: Long): Boolean {
+        if (updateCrop(page.id, page.revision, outline, width, height) == 0) return false
+        touch(page.documentId, time)
+        return true
+    }
+
+    /** Puts [replacement] where [old] was. Returns false when that page is gone. */
+    @Transaction
+    suspend fun replace(old: PageEntity, replacement: PageEntity): Boolean {
+        val current = page(old.id) ?: return false
+        deletePageRow(old.id)
+        insert(replacement.copy(documentId = current.documentId, position = current.position))
+        touch(current.documentId, replacement.createdAt)
+        return true
+    }
+
+    /** Deletes a page, and its document too when that was the last one. */
+    @Transaction
+    suspend fun deletePage(page: PageEntity, time: Long) {
+        deletePageRow(page.id)
+        if (pageCount(page.documentId) == 0) delete(page.documentId) else touch(page.documentId, time)
+    }
 }
 
-@Database(entities = [DocumentEntity::class, PageEntity::class], version = 1)
+@Database(
+    entities = [DocumentEntity::class, PageEntity::class],
+    version = 2,
+    // 2: pages.revision
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+)
 internal abstract class ScannerDatabase : RoomDatabase() {
     abstract fun documents(): DocumentDao
 

@@ -24,4 +24,17 @@
   <string name="document_export_failed_title">The PDF couldn\'t be made</string>
   <string name="document_export_failed_text">Check that the phone has free space, then try again.</string>
   <string name="document_ok">OK</string>
+  <string name="library_import">Import photos</string>
+  <string name="library_importing">Importing %1$d of %2$d…</string>
+  <string name="document_adjust">Adjust corners</string>
+  <string name="document_page_more">Options for page %1$d</string>
+  <string name="document_retake">Retake</string>
+  <string name="document_delete_page">Delete page</string>
+  <string name="document_delete_page_title">Delete page %1$d?</string>
+  <string name="document_delete_page_text">The page and its photo will be deleted from this phone. This can\'t be undone.</string>
+  <string name="document_delete_last_page_text">This is the only page, so the whole document will be deleted. This can\'t be undone.</string>
+  <plurals name="library_import_failed">
+    <item quantity="one">%1$d photo couldn\'t be read and was left out.</item>
+    <item quantity="other">%1$d photos couldn\'t be read and were left out.</item>
+  </plurals>
 </resources>

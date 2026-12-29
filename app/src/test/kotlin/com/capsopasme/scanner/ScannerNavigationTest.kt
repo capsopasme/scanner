@@ -2,6 +2,7 @@ package com.capsopasme.scanner
 
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import com.capsopasme.scanner.feature.editor.CropKey
 import com.capsopasme.scanner.feature.library.DocumentKey
 import com.capsopasme.scanner.feature.library.LibraryKey
 import com.capsopasme.scanner.feature.scan.ScanKey
@@ -21,6 +22,20 @@ class ScannerNavigationTest {
     @Test
     fun `an added page returns to the document it was added to`() {
         val stack = stack(LibraryKey, DocumentKey("a"), ScanKey("a"))
+        stack.showSaved("a")
+        assertThat(stack.toList()).containsExactly(LibraryKey, DocumentKey("a")).inOrder()
+    }
+
+    @Test
+    fun `a page without an outline opens in the editor, above its document`() {
+        val stack = stack(LibraryKey, ScanKey())
+        stack.showSaved("a", reviewPageId = "p")
+        assertThat(stack.toList()).containsExactly(LibraryKey, DocumentKey("a"), CropKey("p")).inOrder()
+    }
+
+    @Test
+    fun `a retaken page returns to its document`() {
+        val stack = stack(LibraryKey, DocumentKey("a"), ScanKey("a", replacePageId = "p"))
         stack.showSaved("a")
         assertThat(stack.toList()).containsExactly(LibraryKey, DocumentKey("a")).inOrder()
     }

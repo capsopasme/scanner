@@ -13,6 +13,7 @@ dependencies {
     implementation(projects.core.pdf)
     implementation(projects.core.vision)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.datastore.preferences)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.room3.runtime)
     implementation(libs.sqlite.bundled)

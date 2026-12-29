@@ -14,9 +14,19 @@ data class DocumentKey(val documentId: String) : NavKey
 
 fun EntryProviderScope<NavKey>.libraryEntries(
     onScan: (documentId: String?) -> Unit,
+    onRetake: (documentId: String, pageId: String) -> Unit,
+    onAdjust: (pageId: String) -> Unit,
     onOpen: (documentId: String) -> Unit,
     onBack: () -> Unit,
 ) {
     entry<LibraryKey> { LibraryScreen(onScan = { onScan(null) }, onOpen = onOpen) }
-    entry<DocumentKey> { key -> DocumentScreen(key.documentId, onAddPage = { onScan(key.documentId) }, onBack = onBack) }
+    entry<DocumentKey> { key ->
+        DocumentScreen(
+            key.documentId,
+            onAddPage = { onScan(key.documentId) },
+            onRetake = { pageId -> onRetake(key.documentId, pageId) },
+            onAdjust = onAdjust,
+            onBack = onBack,
+        )
+    }
 }

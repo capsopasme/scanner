@@ -9,14 +9,19 @@ import java.io.IOException
  * ```
  * pages/<page id>/original.jpg   the photo as taken, never changed
  * pages/<page id>/page.jpg       the flattened page
+ * pages/<page id>/page-2.jpg     the same, after being cropped again twice
  * ```
+ *
+ * A page that is cropped again gets a new file. The old one stays valid until the database points to
+ * the new one, and image caches can never show an outdated picture.
  *
  * [captures] is where a photo waits before it becomes a page.
  */
 internal class PageFiles(private val root: File, private val captures: File) {
     fun original(pageId: String) = File(folder(pageId), "original.jpg")
 
-    fun image(pageId: String) = File(folder(pageId), "page.jpg")
+    fun image(pageId: String, revision: Int) =
+        File(folder(pageId), if (revision == 0) "page.jpg" else "page-$revision.jpg")
 
     /** Moves a photo in as the original of a new page. */
     fun adopt(pageId: String, photo: File) {

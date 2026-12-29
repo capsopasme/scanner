@@ -22,12 +22,19 @@ internal class OutlineAnalyzer @Inject constructor(private val detector: LiveOut
 
     private val tracker = OutlineTracker()
     private val scene = SceneChange()
+    private val shutter = AutoShutter()
     private var lastRunMs = 0L
+    private var lastDetection: Quad? = null
 
     private val _outline = MutableStateFlow<Quad?>(null)
 
     /** The page in the viewfinder, or null when there is none. */
     val outline: StateFlow<Quad?> = _outline.asStateFlow()
+
+    private val _autoShutter = MutableStateFlow(AutoShutter.State())
+
+    /** Whether the page lies still enough to be photographed without being asked. */
+    val autoShutter: StateFlow<AutoShutter.State> = _autoShutter.asStateFlow()
 
     /** Stops detection while a photo is processed, which leaves the processor to that. */
     @Volatile
@@ -38,18 +45,30 @@ internal class OutlineAnalyzer @Inject constructor(private val detector: LiveOut
         if (isPaused || !throttle.isDue(started)) return@use
         val luma = image.planes[0]
         val changed = scene.hasChanged(luma.buffer, image.width, image.height, luma.rowStride)
-        // Phone on a stand, page found: once a second is plenty.
-        if (!changed && _outline.value != null && started - lastRunMs < STILL_INTERVAL_MS) return@use
-        lastRunMs = started
-        val detected = detector.detect(image.toCameraFrame())
+        // Phone on a stand, page found: once a second is plenty. The page still counts as lying still.
+        val isStill = !changed && _outline.value != null && started - lastRunMs < STILL_INTERVAL_MS
+        if (!isStill) {
+            lastRunMs = started
+            lastDetection = detector.detect(image.toCameraFrame())
+            _outline.value = tracker.update(lastDetection)
+        }
+        val sample = SceneSample.of(luma.buffer, image.width, image.height, luma.rowStride)
+        _autoShutter.value = shutter.update(lastDetection, sample, started)
         throttle.onFinished(started, SystemClock.elapsedRealtime())
-        _outline.value = tracker.update(detected)
+    }
+
+    /** Waits for another page before the next automatic photo. */
+    fun onPhotoTaken() {
+        _autoShutter.value = shutter.onPhotoTaken()
     }
 
     /** Forgets the page, for when the camera has been away. Call it on the thread that analyses frames. */
     fun reset() {
         tracker.reset()
+        shutter.reset()
+        lastDetection = null
         _outline.value = null
+        _autoShutter.value = AutoShutter.State()
     }
 
     private fun ImageProxy.toCameraFrame(): CameraFrame {

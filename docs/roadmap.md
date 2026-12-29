@@ -1,11 +1,13 @@
 # Requirements for later phases
 
-## Phase 2: capture and crop
-- Auto-capture when the outline is steady: `OutlineTracker` already holds the outline, and needs to report
-  for how long it has barely moved.
-- Batch mode keeps the camera open and shows a running count.
-- Editing corners uses `Page.original` and `Page.outline`; `PageProcessor` needs a variant that takes a given
-  outline instead of searching for one.
+## Phase 3: enhancement
+- Filters and sliders are settings on the page, like its outline. `DocumentRepository.setOutline` shows the
+  pattern: write a new image file under the next revision, point the database to it, delete the old one.
+- `PageProcessor.crop` is the place to add them, after flattening.
+
+## Phase 4: documents
+- Deleting pages and documents already works, with a question first. This phase replaces the question with
+  undo.
 
 ## Phase 5: OCR and search
 - PP-OCRv6 **small**, run by OpenCV like the corner network. Accuracy matters more than size; an APK of about

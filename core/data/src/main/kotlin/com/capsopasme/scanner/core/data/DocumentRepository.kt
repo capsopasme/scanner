@@ -1,5 +1,7 @@
 package com.capsopasme.scanner.core.data
 
+import android.database.SQLException
+import android.net.Uri
 import com.capsopasme.scanner.core.model.Document
 import com.capsopasme.scanner.core.model.DocumentSummary
 import com.capsopasme.scanner.core.model.Page
@@ -15,10 +17,23 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/** A page that has just been saved. */
+data class SavedPage(
+    val documentId: String,
+    val pageId: String,
+    val image: File,
+    /** No page stood out in the photo, so all of it was kept, and the user should have a look. */
+    val needsReview: Boolean,
+)
 
 interface DocumentRepository {
     val documents: Flow<List<DocumentSummary>>
@@ -26,16 +41,30 @@ interface DocumentRepository {
     /** Emits null when the document does not exist, or once it has been deleted. */
     fun document(id: String): Flow<Document?>
 
+    suspend fun page(pageId: String): Page?
+
+    /** Starts adding pages to a document, or to a new one when [documentId] is null. */
+    fun startSession(documentId: String?): ScanSession
+
     /**
-     * Turns [photo] into a page at the end of a document, and returns that document's id. The photo
-     * is moved into the app's storage. When [documentId] is null, a document called [title] is made.
+     * Puts a new photo in the place of a page.
      *
-     * The work finishes even if the caller stops waiting, so leaving the camera screen right after
-     * taking a photo never loses it.
-     *
-     * @throws IOException if the photo cannot be read, or storage is full.
+     * @throws IOException if the photo cannot be read, storage is full, or the page is gone.
      */
-    suspend fun addPage(photo: File, liveOutline: Quad?, documentId: String?, title: String): String
+    suspend fun replacePage(pageId: String, photo: File, liveOutline: Quad?): SavedPage
+
+    /**
+     * Crops a page again, along [outline].
+     *
+     * @throws IOException if the photo cannot be read, storage is full, or the page is gone.
+     */
+    suspend fun setOutline(pageId: String, outline: Quad)
+
+    /** Searches the page's photo once more, and returns null when no page stands out in it. */
+    suspend fun findOutline(pageId: String): Quad?
+
+    /** Deletes a page, and its document too when that was the last one. */
+    suspend fun deletePage(pageId: String)
 
     suspend fun delete(documentId: String)
 
@@ -43,62 +72,150 @@ interface DocumentRepository {
     suspend fun cleanUp()
 }
 
+/**
+ * Collects the pages of one document.
+ *
+ * Photos can be handed over faster than they are processed. They wait on disk, are processed one at a
+ * time, and become pages in the order of the calls. Processing finishes even if the caller stops
+ * waiting, so leaving the camera right after taking a photo never loses it.
+ */
+interface ScanSession {
+    /**
+     * Turns [photo], which is moved into the app's storage, into the next page. [liveOutline] is where
+     * the viewfinder showed the page, and is used when the photo itself is less clear.
+     *
+     * @throws IOException if the photo cannot be read, or storage is full.
+     */
+    suspend fun add(photo: File, liveOutline: Quad?): SavedPage
+
+    /**
+     * Copies a photo from another app and turns it into the next page.
+     *
+     * @throws IOException if the photo cannot be read, or storage is full.
+     */
+    suspend fun import(photo: Uri): SavedPage
+}
+
 @Singleton
 internal class DefaultDocumentRepository @Inject constructor(
     private val dao: DocumentDao,
     private val files: PageFiles,
     private val processor: PageProcessor,
+    private val photos: PhotoReader,
+    private val titles: DocumentTitles,
     private val clock: Clock,
     @param:ApplicationScope private val scope: CoroutineScope,
     @param:IoDispatcher private val io: CoroutineDispatcher,
 ) : DocumentRepository {
     override val documents: Flow<List<DocumentSummary>> = dao.observeAll().map { rows ->
-        rows.map { (document, pageCount, coverPageId) ->
+        rows.map { (document, pageCount, coverPageId, coverRevision) ->
             DocumentSummary(
                 id = document.id,
                 title = document.title,
                 createdAt = Instant.ofEpochMilli(document.createdAt),
                 updatedAt = Instant.ofEpochMilli(document.updatedAt),
                 pageCount = pageCount,
-                cover = coverPageId?.let(files::image),
+                cover = coverPageId?.let { files.image(it, coverRevision ?: 0) },
             )
         }
     }
 
     override fun document(id: String): Flow<Document?> = dao.observe(id).map { it?.toDocument(files) }
 
-    override suspend fun addPage(photo: File, liveOutline: Quad?, documentId: String?, title: String): String =
-        scope.async { save(photo, liveOutline, documentId, title) }.await()
+    override suspend fun page(pageId: String): Page? = dao.page(pageId)?.toPage(files)
 
-    private suspend fun save(photo: File, liveOutline: Quad?, documentId: String?, title: String): String {
+    override fun startSession(documentId: String?): ScanSession = Session(documentId)
+
+    private inner class Session(private var documentId: String?) : ScanSession {
+        /** Serves callers in the order they arrive, which is what keeps the pages in order. */
+        private val turn = Mutex()
+
+        override suspend fun add(photo: File, liveOutline: Quad?) = next { photo to liveOutline }
+
+        override suspend fun import(photo: Uri) = next { withContext(io) { photos.read(photo) } to null }
+
+        // Started undispatched, so that the place in the queue is taken before this function suspends.
+        private suspend fun next(source: suspend () -> Pair<File, Quad?>): SavedPage =
+            scope.async(start = CoroutineStart.UNDISPATCHED) {
+                turn.withLock {
+                    val (photo, liveOutline) = source()
+                    save(photo, liveOutline) { page ->
+                        val existing = documentId
+                        if (existing != null) {
+                            dao.append(page.copy(documentId = existing), newDocument = null)
+                            existing
+                        } else {
+                            val new = DocumentEntity(UUID.randomUUID().toString(), titles.next(), page.createdAt, page.createdAt)
+                            dao.append(page.copy(documentId = new.id), new)
+                            documentId = new.id
+                            new.id
+                        }
+                    }
+                }
+            }.await()
+    }
+
+    override suspend fun replacePage(pageId: String, photo: File, liveOutline: Quad?): SavedPage = scope.async {
+        val old = dao.page(pageId)
+        if (old == null) {
+            withContext(io) { photo.delete() }
+            throw IOException("The page no longer exists")
+        }
+        val saved = save(photo, liveOutline) { page ->
+            if (!dao.replace(old, page)) throw IOException("The page no longer exists")
+            old.documentId
+        }
+        withContext(io) { files.delete(pageId) }
+        saved
+    }.await()
+
+    /** Processes a photo, then calls [record] to enter the page in the database under a document. */
+    private suspend fun save(photo: File, liveOutline: Quad?, record: suspend (PageEntity) -> String): SavedPage {
         val pageId = UUID.randomUUID().toString()
         try {
             withContext(io) { files.adopt(pageId, photo) }
-            val result = processor.process(files.original(pageId), files.image(pageId), liveOutline)
-            val now = clock.millis()
-            val newDocument = if (documentId == null) DocumentEntity(UUID.randomUUID().toString(), title, now, now) else null
-            val target = documentId ?: checkNotNull(newDocument).id
-            dao.append(
+            val image = files.image(pageId, revision = 0)
+            val result = processor.process(files.original(pageId), image, liveOutline)
+            val documentId = record(
                 PageEntity(
                     id = pageId,
-                    documentId = target,
+                    documentId = "",
                     position = 0,
                     outline = result.outline.encode(),
                     width = result.width,
                     height = result.height,
-                    createdAt = now,
+                    createdAt = clock.millis(),
                 ),
-                newDocument,
             )
-            return target
+            return SavedPage(documentId, pageId, image, needsReview = !result.outlineFound && liveOutline == null)
         } catch (e: Throwable) {
             // Whatever went wrong, a page that is not in the database must not keep its files.
-            withContext(io) { files.delete(pageId) }
-            throw e
+            withContext(NonCancellable + io) { files.delete(pageId) }
+            // For example, the document was deleted while this page was being processed.
+            throw if (e is SQLException) IOException("The page could not be recorded", e) else e
         }
     }
 
-    // The screen closes as soon as the document is gone, and must not take the file clean-up with it.
+    override suspend fun setOutline(pageId: String, outline: Quad) = scope.async {
+        val page = dao.page(pageId) ?: throw IOException("The page no longer exists")
+        val image = files.image(pageId, page.revision + 1)
+        val size = processor.crop(files.original(pageId), image, outline)
+        if (!dao.recrop(page, outline.encode(), size.width, size.height, clock.millis())) {
+            throw IOException("The page has changed meanwhile")
+        }
+        withContext(io) { files.image(pageId, page.revision).delete() }
+        Unit
+    }.await()
+
+    override suspend fun findOutline(pageId: String): Quad? = processor.findOutline(files.original(pageId))
+
+    // Screens close as soon as what they show is gone, and must not take the file clean-up with them.
+    override suspend fun deletePage(pageId: String) = scope.async {
+        val page = dao.page(pageId) ?: return@async
+        dao.deletePage(page, clock.millis())
+        withContext(io) { files.delete(pageId) }
+    }.await()
+
     override suspend fun delete(documentId: String) = scope.async {
         val pages = dao.get(documentId)?.pages.orEmpty()
         dao.delete(documentId)
@@ -120,7 +237,15 @@ internal fun DocumentWithPages.toDocument(files: PageFiles) = Document(
     title = document.title,
     createdAt = Instant.ofEpochMilli(document.createdAt),
     updatedAt = Instant.ofEpochMilli(document.updatedAt),
-    pages = pages.sortedBy(PageEntity::position).map { page ->
-        Page(page.id, files.original(page.id), files.image(page.id), Quad.decode(page.outline), page.width, page.height)
-    },
+    pages = pages.sortedBy(PageEntity::position).map { it.toPage(files) },
+)
+
+internal fun PageEntity.toPage(files: PageFiles) = Page(
+    id = id,
+    documentId = documentId,
+    original = files.original(id),
+    image = files.image(id, revision),
+    outline = Quad.decode(outline),
+    width = width,
+    height = height,
 )

@@ -1,6 +1,12 @@
 package com.capsopasme.scanner.core.data
 
 import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import dagger.Binds
@@ -43,6 +49,15 @@ internal interface DataModule {
     fun documentRepository(implementation: DefaultDocumentRepository): DocumentRepository
 
     @Binds
+    fun photoReader(implementation: AndroidPhotoReader): PhotoReader
+
+    @Binds
+    fun documentTitles(implementation: DatedDocumentTitles): DocumentTitles
+
+    @Binds
+    fun scanPreferences(implementation: StoredScanPreferences): ScanPreferences
+
+    @Binds
     fun documentExporter(implementation: DefaultDocumentExporter): DocumentExporter
 
     companion object {
@@ -61,6 +76,14 @@ internal interface DataModule {
         @Singleton
         fun pageFiles(@ApplicationContext context: Context, @CaptureFolder captures: File) =
             PageFiles(File(context.filesDir, "pages"), captures)
+
+        @Provides
+        @Singleton
+        fun preferences(@ApplicationContext context: Context): DataStore<Preferences> = PreferenceDataStoreFactory.create(
+            // Losing two switches is nothing; refusing to start over them would be.
+            corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
+            produceFile = { context.preferencesDataStoreFile("settings") },
+        )
 
         @Provides
         @CaptureFolder

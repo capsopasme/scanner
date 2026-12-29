@@ -12,7 +12,9 @@ import org.junit.After
 import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
+import org.opencv.core.CvType
 import org.opencv.core.Mat
+import org.opencv.core.Scalar
 import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
 
@@ -83,6 +85,39 @@ class DetectionPipelineTest {
         val fallback = Quad(NormPoint(.1f, .1f), NormPoint(.9f, .1f), NormPoint(.9f, .9f), NormPoint(.1f, .9f))
         assertThat(process(desk, fallback).first).isEqualTo(process(desk, fallback).first.copy(outline = fallback, outlineFound = false))
         assertThat(process(desk).first.outline).isEqualTo(Quad.Full)
+    }
+
+    @Test
+    fun aChosenOutlineIsFollowedExactly() {
+        val photo = File(folder, "photo.jpg")
+        val shot = Scene(1500, 2000).shoot()
+        Imgcodecs.imwrite(photo.path, shot.image)
+        val output = File(folder, "page.jpg")
+        val processor = DefaultPageProcessor(model, Dispatchers.Default)
+
+        val (whole, sheet) = runBlocking {
+            processor.crop(photo, output, Quad.Full) to processor.crop(photo, File(folder, "sheet.jpg"), shot.outline)
+        }
+        assertThat(whole).isEqualTo(PageSize(1500, 2000))
+        assertThat(sheet.height.toDouble() / sheet.width).isWithin(.005).of(Scene.A4)
+        // The desk is in the first picture and not in the second.
+        assertThat(Imgcodecs.imread(output.path).get(20, 20)[0]).isLessThan(215.0)
+        assertThat(Imgcodecs.imread(File(folder, "sheet.jpg").path).get(20, 20)[0]).isGreaterThan(235.0)
+
+        val found = runBlocking { processor.findOutline(photo) }
+        assertThat(found!!.maxCornerDistance(shot.outline)).isLessThan(.003f)
+    }
+
+    @Test
+    fun aHugePhotoIsShrunkInsteadOfFillingTheMemory() {
+        val photo = File(folder, "huge.jpg")
+        val huge = Mat(8000, 6000, CvType.CV_8UC3, Scalar(200.0, 200.0, 200.0))
+        Imgcodecs.imwrite(photo.path, huge)
+        huge.release()
+        val size = runBlocking {
+            DefaultPageProcessor(model, Dispatchers.Default).crop(photo, File(folder, "page.jpg"), Quad.Full)
+        }
+        assertThat(size).isEqualTo(PageSize(3000, 4000))
     }
 
     @Test

@@ -1,6 +1,9 @@
 package com.capsopasme.scanner.feature.library
 
 import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -8,13 +11,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -24,14 +29,20 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,7 +58,9 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -63,11 +76,56 @@ import com.capsopasme.scanner.core.ui.drawPageOutline
 internal fun LibraryScreen(onScan: () -> Unit, onOpen: (String) -> Unit) {
     val viewModel = hiltViewModel<LibraryViewModel>()
     val documents by viewModel.documents.collectAsStateWithLifecycle()
-    LibraryContent(documents, onScan, onOpen)
+    val import by viewModel.import.collectAsStateWithLifecycle()
+    val photoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(MAX_IMPORT),
+        viewModel::import,
+    )
+    val currentOnOpen by rememberUpdatedState(onOpen)
+    LaunchedEffect(import) {
+        val result = (import as? ImportState.Finished)?.result ?: return@LaunchedEffect
+        if (result.failed == 0) {
+            viewModel.onImportHandled()
+            result.documentId?.let { currentOnOpen(it) }
+        }
+    }
+    LibraryContent(
+        documents,
+        import = import as? ImportState.Running,
+        onScan = onScan,
+        onImport = {
+            photoPicker.launch(
+                PickVisualMediaRequest.Builder()
+                    .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    .setMaxItems(MAX_IMPORT)
+                    .setOrderedSelection(true)
+                    .build(),
+            )
+        },
+        onOpen = onOpen,
+    )
+    (import as? ImportState.Finished)?.result?.takeIf { it.failed > 0 }?.let { result ->
+        val close = {
+            viewModel.onImportHandled()
+            result.documentId?.let(onOpen)
+            Unit
+        }
+        AlertDialog(
+            onDismissRequest = close,
+            confirmButton = { TextButton(close) { Text(stringResource(R.string.document_ok)) } },
+            text = { Text(pluralStringResource(R.plurals.library_import_failed, result.failed, result.failed)) },
+        )
+    }
 }
 
 @Composable
-internal fun LibraryContent(documents: List<DocumentSummary>?, onScan: () -> Unit, onOpen: (String) -> Unit) {
+internal fun LibraryContent(
+    documents: List<DocumentSummary>?,
+    import: ImportState.Running?,
+    onScan: () -> Unit,
+    onImport: () -> Unit,
+    onOpen: (String) -> Unit,
+) {
     val insets = WindowInsets.safeDrawing.asPaddingValues()
     val direction = LocalLayoutDirection.current
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
@@ -85,12 +143,15 @@ internal fun LibraryContent(documents: List<DocumentSummary>?, onScan: () -> Uni
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                Text(
-                    stringResource(R.string.library_title),
-                    style = MaterialTheme.typography.headlineLarge,
-                    color = MaterialTheme.colorScheme.onBackground,
-                    modifier = Modifier.semantics { heading() },
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.library_title),
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        modifier = Modifier.weight(1f).semantics { heading() },
+                    )
+                    ImportButton(import, onImport)
+                }
             }
             items(documents.orEmpty(), key = { it.id }) { document ->
                 DocumentCard(document, onClick = { onOpen(document.id) }, Modifier.animateItem())
@@ -107,6 +168,32 @@ internal fun LibraryContent(documents: List<DocumentSummary>?, onScan: () -> Uni
             elevation = FloatingActionButtonDefaults.elevation(3.dp, 1.dp, 3.dp, 4.dp),
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 24.dp),
         )
+    }
+}
+
+@Composable
+private fun ImportButton(running: ImportState.Running?, onClick: () -> Unit) {
+    if (running == null) {
+        IconButton(onClick) {
+            Icon(
+                painterResource(UiR.drawable.ic_photo_library),
+                stringResource(R.string.library_import),
+                tint = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+    } else {
+        Row(
+            Modifier.heightIn(min = 48.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                stringResource(R.string.library_importing, minOf(running.done + 1, running.total), running.total),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+        }
     }
 }
 
@@ -203,3 +290,6 @@ private fun EmptyLibrary(modifier: Modifier) {
 }
 
 private val SCREEN_MARGIN = 20.dp
+
+/** More than this at once is more likely a slip than a document. */
+private const val MAX_IMPORT = 50

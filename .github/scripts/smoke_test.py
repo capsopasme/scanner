@@ -53,6 +53,18 @@ def screenshot(folder: Path, name: str):
     (folder / f"{name}.png").write_bytes(picture)
 
 
+def wait_for_document():
+    """The emulator's camera shows no paper, so the corner editor may open first, as it should."""
+    deadline = time.monotonic() + 90
+    while time.monotonic() < deadline:
+        if find("Share PDF"):
+            return
+        if find("Apply"):
+            tap("Apply")
+        time.sleep(1)
+    sys.exit("The document never appeared")
+
+
 def main():
     apk, output = sys.argv[1], Path(sys.argv[2])
     output.mkdir(parents=True, exist_ok=True)
@@ -62,23 +74,32 @@ def main():
     try:
         adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
         tap("Scan")
+        # Automatic photos would race with the taps below.
+        tap("Take photos automatically")
         wait_for("Scan this page")
         time.sleep(4)
         screenshot(output, "release-viewfinder")
         tap("Scan this page")
-        wait_for("Share PDF")
+        wait_for_document()
         wait_for("Page 1 of 1")
         screenshot(output, "release-document")
+        tap("Adjust corners")
+        wait_for("Apply")
+        time.sleep(2)
+        screenshot(output, "release-crop")
+        tap("Whole photo")
+        tap("Apply")
+        wait_for("Page 1 of 1")
         tap("Share PDF")
         time.sleep(5)
         screenshot(output, "release-share")
-        if "ScanViewModel" in adb("logcat", "-d", "-s", "ScanViewModel:W", "DocumentViewModel:W"):
+        if "ViewModel" in adb("logcat", "-d", "-s", "ScanViewModel:W", "DocumentViewModel:W", "CropViewModel:W"):
             sys.exit("The app logged a failure")
         if "Skipped a frame" in adb("logcat", "-d", "-s", "LiveOutlineDetector:W"):
             sys.exit("Live detection failed on some frames")
     finally:
         (output / "release-logcat.txt").write_text(adb("logcat", "-d", "-v", "time"))
-    print("The release build scans and shares.")
+    print("The release build scans, crops and shares.")
 
 
 if __name__ == "__main__":

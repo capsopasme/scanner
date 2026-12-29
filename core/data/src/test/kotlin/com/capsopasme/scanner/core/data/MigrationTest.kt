@@ -1,0 +1,68 @@
+package com.capsopasme.scanner.core.data
+
+import android.app.Application
+import androidx.room3.Room
+import androidx.sqlite.driver.bundled.BundledSQLiteDriver
+import androidx.sqlite.execSQL
+import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.json.JSONObject
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Opens databases exactly as earlier versions of the app left them. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36], application = Application::class)
+class MigrationTest {
+    private val context = ApplicationProvider.getApplicationContext<Application>()
+
+    /** Builds a database from the schema that was recorded when that version was released. */
+    private suspend fun create(version: Int, vararg rows: String): String {
+        val name = "version-$version.db"
+        val file = context.getDatabasePath(name).apply { parentFile!!.mkdirs() }
+        val schema = File("schemas/com.capsopasme.scanner.core.data.ScannerDatabase/$version.json").readText()
+        val database = JSONObject(schema).getJSONObject("database")
+        val connection = BundledSQLiteDriver().open(file.path)
+        val entities = database.getJSONArray("entities")
+        for (i in 0 until entities.length()) {
+            val entity = entities.getJSONObject(i)
+            val table = entity.getString("tableName")
+            connection.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+            val indices = entity.optJSONArray("indices") ?: continue
+            for (j in 0 until indices.length()) {
+                connection.execSQL(indices.getJSONObject(j).getString("createSql").replace("\${TABLE_NAME}", table))
+            }
+        }
+        val setup = database.getJSONArray("setupQueries")
+        for (i in 0 until setup.length()) connection.execSQL(setup.getString(i))
+        rows.forEach { connection.execSQL(it) }
+        connection.execSQL("PRAGMA user_version = $version")
+        connection.close()
+        return name
+    }
+
+    @Test
+    fun `documents from version 1 are kept, and so are their page images`() = runBlocking {
+        val name = create(
+            1,
+            "INSERT INTO documents VALUES ('d', '合同', 1000, 2000)",
+            "INSERT INTO pages VALUES ('p', 'd', 0, '0.1,0.1;0.9,0.1;0.9,0.9;0.1,0.9', 2100, 2970, 1000)",
+        )
+        val database = Room.databaseBuilder<ScannerDatabase>(context, name)
+            .setDriver(BundledSQLiteDriver())
+            .setQueryCoroutineContext(Dispatchers.IO)
+            .build()
+        val files = PageFiles(File("pages"), File("captures"))
+        val document = database.documents().get("d")!!.toDocument(files)
+        database.close()
+        assertThat(document.title).isEqualTo("合同")
+        assertThat(document.pages.single().width).isEqualTo(2100)
+        // Version 1 always wrote this file name.
+        assertThat(document.pages.single().image).isEqualTo(File("pages/p/page.jpg"))
+    }
+}

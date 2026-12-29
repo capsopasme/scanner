@@ -62,6 +62,10 @@ internal class DocumentViewModel @AssistedInject constructor(
     /** Called once the share sheet is open or the error has been read. */
     fun onExportHandled() = export.update { ExportState.Idle }
 
+    fun deletePage(pageId: String) {
+        viewModelScope.launch { repository.deletePage(pageId) }
+    }
+
     fun delete() {
         viewModelScope.launch { repository.delete(documentId) }
     }

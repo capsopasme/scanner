@@ -4,19 +4,29 @@ import android.Manifest
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
+import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import com.capsopasme.scanner.core.data.ScanOptions
+import com.capsopasme.scanner.core.data.importAll
+import com.capsopasme.scanner.core.model.NormPoint
 import com.google.common.truth.Truth.assertThat
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
@@ -43,7 +53,13 @@ class ScanningTest {
         EntryPointAccessors.fromApplication(instrumentation.targetContext.applicationContext, TestAccess::class.java)
     }
 
+    /** The emulator's camera shows moving blocks, so photos are taken by hand here. */
     @Before
+    fun setUp() = runBlocking {
+        access.preferences().update { ScanOptions(autoCapture = false, batch = false) }
+        deleteDocuments()
+    }
+
     @After
     fun deleteDocuments() = runBlocking {
         access.repository().documents.first().forEach { access.repository().delete(it.id) }
@@ -59,14 +75,113 @@ class ScanningTest {
         File(folder, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
+    private val shutter = hasContentDescription("Scan this page") and isEnabled()
+
     private fun takePhoto() {
-        val shutter = hasContentDescription("Scan this page") and isEnabled()
         compose.waitUntilExactlyOneExists(shutter, CAMERA_TIMEOUT_MS)
         // A moment for the preview to deliver pictures and for detection to look at some.
         Thread.sleep(PREVIEW_MS)
         screenshot("viewfinder")
         compose.onNode(shutter).performClick()
+        waitForDocument()
+    }
+
+    /** Blocks are not pages. When none was found, the corner editor opens first, as it should. */
+    private fun waitForDocument() {
+        val share = hasText("Share PDF")
+        val apply = hasText("Apply") and isEnabled()
+        compose.waitUntil(CAMERA_TIMEOUT_MS) {
+            (compose.onAllNodes(share).fetchSemanticsNodes() + compose.onAllNodes(apply).fetchSemanticsNodes()).isNotEmpty()
+        }
+        if (compose.onAllNodes(apply).fetchSemanticsNodes().isNotEmpty()) compose.onNode(apply).performClick()
+        compose.waitUntilExactlyOneExists(share, CAMERA_TIMEOUT_MS)
+    }
+
+    private fun pages() = runBlocking {
+        val document = access.repository().documents.first().single()
+        access.repository().document(document.id).first()!!.pages
+    }
+
+    @Test
+    fun pagesAreScannedInARowThenAdjustedRetakenAndDeleted() {
+        compose.waitUntilExactlyOneExists(hasContentDescription("Scan"), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithContentDescription("Scan").performClick()
+        compose.waitUntilExactlyOneExists(shutter, CAMERA_TIMEOUT_MS)
+        compose.onNodeWithText("Batch").performClick()
+        for (count in 1..3) {
+            compose.waitUntilExactlyOneExists(shutter, CAMERA_TIMEOUT_MS)
+            compose.onNode(shutter).performClick()
+            val done = if (count == 1) "Done, 1 page" else "Done, $count pages"
+            compose.waitUntilExactlyOneExists(hasContentDescription(done), CAMERA_TIMEOUT_MS)
+        }
+        screenshot("batch")
+        // Leaves at once, with pages still being processed. All of them must arrive.
+        compose.onNodeWithContentDescription("Done, 3 pages").performClick()
+        compose.waitUntil(CAMERA_TIMEOUT_MS) { pages().size == 3 }
+        compose.waitUntilExactlyOneExists(hasContentDescription("Page 1 of 3"), CAMERA_TIMEOUT_MS)
+
+        // Adjust the first page.
+        val before = pages()
+        compose.onNodeWithContentDescription("Page 1 of 3").assertIsDisplayed()
+        compose.onAllNodesWithText("Adjust corners").onFirst().performClick()
+        compose.waitUntilExactlyOneExists(hasText("Apply") and isEnabled(), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithText("Whole photo").performClick()
+        compose.onNodeWithTag("crop").performTouchInput {
+            down(Offset(width * .06f, height * .06f))
+            repeat(6) { moveBy(Offset(width * .02f, height * .02f)) }
+        }
+        compose.onNodeWithTag("loupe").assertIsDisplayed()
+        screenshot("crop")
+        compose.onNodeWithTag("crop").performTouchInput { up() }
+        compose.onNodeWithText("Apply").performClick()
         compose.waitUntilExactlyOneExists(hasText("Share PDF"), CAMERA_TIMEOUT_MS)
+        val adjusted = pages().first()
+        assertThat(adjusted.id).isEqualTo(before.first().id)
+        assertThat(adjusted.outline.bottomRight).isEqualTo(NormPoint(1f, 1f))
+        assertThat(adjusted.outline.topLeft.x).isGreaterThan(.05f)
+        assertThat(adjusted.image).isNotEqualTo(before.first().image)
+        assertThat(adjusted.image.exists()).isTrue()
+
+        // Take it again.
+        compose.waitUntilExactlyOneExists(hasContentDescription("Options for page 1"), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithContentDescription("Options for page 1").performClick()
+        compose.onNodeWithText("Retake").performClick()
+        takePhoto()
+        val retaken = pages()
+        assertThat(retaken).hasSize(3)
+        assertThat(retaken.first().id).isNotEqualTo(adjusted.id)
+        assertThat(retaken.drop(1).map { it.id }).isEqualTo(before.drop(1).map { it.id })
+
+        // And delete it.
+        compose.waitUntilExactlyOneExists(hasContentDescription("Options for page 1"), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithContentDescription("Options for page 1").performClick()
+        compose.onNodeWithText("Delete page").performClick()
+        compose.onNodeWithText("Delete").performClick()
+        compose.waitUntil(CAMERA_TIMEOUT_MS) { pages().map { it.id } == before.drop(1).map { it.id } }
+    }
+
+    @Test
+    fun photosInOtherFormatsAreImportedUpright() = runBlocking {
+        val folder = File(instrumentation.targetContext.cacheDir, "import-test").apply { mkdirs() }
+        val picture = Bitmap.createBitmap(600, 900, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(40, 90, 160)) }
+        fun write(name: String, format: Bitmap.CompressFormat) =
+            File(folder, name).also { file -> file.outputStream().use { picture.compress(format, 90, it) } }
+        // Stored lying on its side, as phones do, with a note that it has to be turned.
+        val turned = write("turned.jpg", Bitmap.CompressFormat.JPEG).also {
+            ExifInterface(it).apply {
+                setAttribute(ExifInterface.TAG_ORIENTATION, "${ExifInterface.ORIENTATION_ROTATE_90}")
+                saveAttributes()
+            }
+        }
+        @Suppress("DEPRECATION") // Its successors need API 30, and the format is the same.
+        val webp = write("picture.webp", Bitmap.CompressFormat.WEBP)
+        val photos = listOf(write("picture.png", Bitmap.CompressFormat.PNG), webp, turned).map(Uri::fromFile)
+
+        val result = access.repository().startSession(null).importAll(photos) {}
+        folder.deleteRecursively()
+        assertThat(result.failed).isEqualTo(0)
+        val pages = access.repository().document(result.documentId!!).first()!!.pages
+        assertThat(pages.map { it.width < it.height }).containsExactly(true, true, false).inOrder()
     }
 
     @Test

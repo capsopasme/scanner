@@ -4,7 +4,8 @@
 |---|---|
 | `src/test` | Logic, database, PDF output (reopened with Apache PDFBox), and screenshots of every screen |
 | `core/vision/src/sharedTest` | The whole vision pipeline on drawn photos with known outlines |
-| `app/src/androidTest` | A scan from the empty library to a PDF, with an emulated camera |
+| `core/data/src/test/.../MigrationTest` | Databases exactly as earlier versions left them, built from the recorded schemas |
+| `app/src/androidTest` | Single and batch scans, corner editing, retake, import and PDF, with an emulated camera |
 | `.github/scripts/smoke_test.py` | The same path through the shrunk release build, by tapping the screen |
 
 Screenshots are written to `build/outputs/screenshots` of each feature module and uploaded by CI.

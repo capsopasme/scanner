@@ -13,9 +13,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performClick
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
@@ -92,22 +99,33 @@ class LibraryScreenshotTest {
     @Test
     fun library() {
         val documents = documents(english)
-        shoot("library_light") { LibraryContent(documents, {}, {}) }
+        shoot("library_light") { LibraryContent(documents, null, {}, {}, {}) }
     }
 
     @Test
     @Config(qualifiers = "+zh")
     fun libraryInChineseAndDark() {
         val documents = documents(chinese)
-        shoot("library_dark_zh", dark = true) { LibraryContent(documents, {}, {}) }
+        shoot("library_dark_zh", dark = true) { LibraryContent(documents, null, {}, {}, {}) }
+    }
+
+    @Test
+    fun importing() {
+        val documents = documents(english.take(3))
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            ScannerTheme(darkTheme = false) { LibraryContent(documents, ImportState.Running(3, 12), {}, {}, {}) }
+        }
+        compose.mainClock.advanceTimeBy(600)
+        compose.onRoot().captureRoboImage("${System.getProperty("roborazzi.output.dir")}/library_importing.png")
     }
 
     @Test
     @Config(qualifiers = "+zh")
-    fun emptyInChinese() = shoot("library_empty_zh") { LibraryContent(emptyList(), {}, {}) }
+    fun emptyInChinese() = shoot("library_empty_zh") { LibraryContent(emptyList(), null, {}, {}, {}) }
 
     @Test
-    fun emptyInTheDark() = shoot("library_empty_dark", dark = true) { LibraryContent(emptyList(), {}, {}) }
+    fun emptyInTheDark() = shoot("library_empty_dark", dark = true) { LibraryContent(emptyList(), null, {}, {}, {}) }
 
     @Test
     fun everyButtonHasANameForScreenReaders() {
@@ -116,15 +134,15 @@ class LibraryScreenshotTest {
         compose.setContent {
             ScannerTheme {
                 if (isDocumentOpen) {
-                    DocumentContent(remember { document("Contract") }, isExporting = false, {}, {}, {}, {})
+                    DocumentContent(remember { document("Contract") }, isExporting = false, DocumentActions())
                 } else {
-                    LibraryContent(documents, {}, {})
+                    LibraryContent(documents, null, {}, {}, {})
                 }
             }
         }
-        checkButtons(atLeast = 3)
-        isDocumentOpen = true
         checkButtons(atLeast = 4)
+        isDocumentOpen = true
+        checkButtons(atLeast = 6)
     }
 
     private fun checkButtons(atLeast: Int) {
@@ -137,9 +155,61 @@ class LibraryScreenshotTest {
         }
     }
 
-    private fun document(title: String): Document {
+    @Test
+    @Config(qualifiers = "w360dp-h2000dp-xhdpi") // Tall enough to show every page at once.
+    fun pageActionsReachTheRightPage() {
+        val document = document("Contract")
+        val used = mutableListOf<String>()
+        compose.setContent {
+            ScannerTheme {
+                DocumentContent(
+                    document,
+                    isExporting = false,
+                    DocumentActions(
+                        onAdjustPage = { used += "adjust $it" },
+                        onRetakePage = { used += "retake $it" },
+                        onDeletePage = { used += "delete $it" },
+                    ),
+                )
+            }
+        }
+        compose.onAllNodesWithText("Adjust corners").onLast().performClick()
+        compose.onNodeWithContentDescription("Options for page 2").performClick()
+        compose.onNodeWithText("Retake").performClick()
+        compose.onNodeWithContentDescription("Options for page 2").performClick()
+        compose.onNodeWithText("Delete page").performClick()
+        // Nothing is deleted before the question is answered.
+        assertThat(used).hasSize(2)
+        compose.onNodeWithText("Delete page 2?").assertIsDisplayed()
+        compose.onNodeWithText("Delete").performClick()
+        assertThat(used).containsExactly("adjust 2", "retake 1", "delete 1").inOrder()
+    }
+
+    @Test
+    fun pagesArrivingLateDoNotMoveANewDocumentButAddedOnesAreShown() {
+        val full = document("Contract", pageCount = 6)
+        var shown by mutableStateOf(full.copy(pages = full.pages.take(1)))
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { ScannerTheme { DocumentContent(shown, isExporting = false, DocumentActions()) } }
+        for (count in 2..4) {
+            shown = full.copy(pages = full.pages.take(count))
+            compose.waitForIdle()
+        }
+        compose.onNodeWithContentDescription("Page 1 of 4").assertIsDisplayed()
+
+        // Away to the camera and back, with the new pages still being processed.
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithContentDescription("Page 1 of 4").assertIsDisplayed()
+        for (count in 5..6) {
+            shown = full.copy(pages = full.pages.take(count))
+            compose.waitForIdle()
+        }
+        compose.onNodeWithContentDescription("Page 5 of 6").assertIsDisplayed()
+    }
+
+    private fun document(title: String, pageCount: Int = 3): Document {
         val image = pageImage("page", 1240, 1754)
-        val pages = List(3) { Page("$it", image, image, Quad.Full, 1240, 1754) }
+        val pages = List(pageCount) { Page("$it", "1", image, image, Quad.Full, 1240, 1754) }
         return Document("1", title, time, time, pages)
     }
 
@@ -147,7 +217,7 @@ class LibraryScreenshotTest {
     @Config(qualifiers = "+zh")
     fun documentInChinese() {
         val document = document("租房合同")
-        shoot("document_zh") { DocumentContent(document, isExporting = false, {}, {}, {}, {}) }
+        shoot("document_zh") { DocumentContent(document, isExporting = false, DocumentActions()) }
     }
 
     @Test
@@ -155,7 +225,7 @@ class LibraryScreenshotTest {
         val document = document("Rental agreement")
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ScannerTheme(darkTheme = true) { DocumentContent(document, isExporting = true, {}, {}, {}, {}) }
+            ScannerTheme(darkTheme = true) { DocumentContent(document, isExporting = true, DocumentActions()) }
         }
         compose.mainClock.advanceTimeBy(600)
         compose.onRoot().captureRoboImage("${System.getProperty("roborazzi.output.dir")}/document_exporting_dark.png")

@@ -36,6 +36,20 @@ interface PageProcessor {
      * @throws IOException if the photo cannot be read or the page cannot be written.
      */
     suspend fun process(photo: File, output: File, fallback: Quad? = null): ProcessedPage
+
+    /**
+     * Flattens [photo] along the given [outline] and writes the page to [output] as a JPEG.
+     *
+     * @throws IOException if the photo cannot be read or the page cannot be written.
+     */
+    suspend fun crop(photo: File, output: File, outline: Quad): PageSize
+
+    /**
+     * Finds the page in [photo], or returns null when none stands out.
+     *
+     * @throws IOException if the photo cannot be read.
+     */
+    suspend fun findOutline(photo: File): Quad?
 }
 
 @Singleton
@@ -48,28 +62,51 @@ internal class DefaultPageProcessor @Inject constructor(
     /** A 12-megapixel photo takes 36 MB, so only one is ever open at a time. */
     private val oneAtATime = Mutex()
 
-    override suspend fun process(photo: File, output: File, fallback: Quad?): ProcessedPage =
-        oneAtATime.withLock { withContext(dispatcher) { processNow(photo, output, fallback) } }
+    override suspend fun process(photo: File, output: File, fallback: Quad?): ProcessedPage = open(photo) { opened ->
+        val found = findOutline(opened.image)
+        currentCoroutineContext().ensureActive()
+        val outline = found ?: fallback ?: Quad.Full
+        val size = cropTo(output, opened, outline)
+        ProcessedPage(outline, size.width, size.height, found != null)
+    }
 
-    private suspend fun processNow(photo: File, output: File, fallback: Quad?): ProcessedPage {
-        OpenCv.ensureLoaded()
-        val focalLength = ExifInterface(photo)
-            .getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0.0).takeIf { it > 0 }
-        return matScope {
-            // Turns the photo upright as its EXIF data says.
-            val image = own(Imgcodecs.imread(photo.path, Imgcodecs.IMREAD_COLOR))
-            if (image.empty()) throw IOException("Cannot read ${photo.name}")
-            val found = findOutline(image)
-            currentCoroutineContext().ensureActive()
+    override suspend fun crop(photo: File, output: File, outline: Quad): PageSize =
+        open(photo) { opened -> cropTo(output, opened, outline) }
 
-            val outline = found ?: fallback ?: Quad.Full
-            val size = PageGeometry.size(outline, image.cols(), image.rows(), focalLength)
-            val page = own(flatten(image, outline, size))
-            release(image)
-            currentCoroutineContext().ensureActive()
-            write(page, output)
-            ProcessedPage(outline, size.width, size.height, found != null)
+    override suspend fun findOutline(photo: File): Quad? = open(photo) { opened -> findOutline(opened.image) }
+
+    private class OpenPhoto(val image: Mat, val focalLength35mm: Double?)
+
+    private suspend fun <R> open(photo: File, block: suspend MatScope.(OpenPhoto) -> R): R = oneAtATime.withLock {
+        withContext(dispatcher) {
+            OpenCv.ensureLoaded()
+            val exif = ExifInterface(photo)
+            val pixels = exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0).toLong() *
+                exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0)
+            matScope {
+                // Turns the photo upright as its EXIF data says.
+                val image = own(Imgcodecs.imread(photo.path, readMode(pixels)))
+                if (image.empty()) throw IOException("Cannot read ${photo.name}")
+                block(OpenPhoto(image, exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0.0).takeIf { it > 0 }))
+            }
         }
+    }
+
+    /** A 200-megapixel photo would take 600 MB, so very large ones are shrunk while being decoded. */
+    private fun readMode(pixels: Long): Int = when {
+        pixels <= MAX_PIXELS -> Imgcodecs.IMREAD_COLOR
+        pixels <= MAX_PIXELS * 4 -> Imgcodecs.IMREAD_REDUCED_COLOR_2
+        pixels <= MAX_PIXELS * 16 -> Imgcodecs.IMREAD_REDUCED_COLOR_4
+        else -> Imgcodecs.IMREAD_REDUCED_COLOR_8
+    }
+
+    private suspend fun MatScope.cropTo(output: File, photo: OpenPhoto, outline: Quad): PageSize {
+        val size = PageGeometry.size(outline, photo.image.cols(), photo.image.rows(), photo.focalLength35mm)
+        val page = own(flatten(photo.image, outline, size))
+        release(photo.image)
+        currentCoroutineContext().ensureActive()
+        write(page, output)
+        return size
     }
 
     private fun findOutline(image: Mat): Quad? = matScope {
@@ -142,6 +179,8 @@ internal class DefaultPageProcessor @Inject constructor(
     }
 
     private companion object {
+        /** Above what phone cameras deliver by default, 12 megapixels, with room to spare. */
+        const val MAX_PIXELS = 25_000_000L
         const val VIEWS = 4
         const val OVERVIEW_SIZE = 1024.0
         const val EDGE_SIZE = 640.0

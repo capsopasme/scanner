@@ -1,3 +1,4 @@
+import java.time.Duration
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -21,7 +22,11 @@ android {
     testOptions {
         targetSdk = ScannerBuild.TARGET_SDK
         unitTests.isIncludeAndroidResources = true
-        unitTests.all { it.maxHeapSize = "2g" }
+        unitTests.all {
+            it.maxHeapSize = "2g"
+            // A test that hangs should fail here, not block CI until its own limit.
+            it.timeout = Duration.ofMinutes(5)
+        }
     }
     lint {
         warningsAsErrors = true
