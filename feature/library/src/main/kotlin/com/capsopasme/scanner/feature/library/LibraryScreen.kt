@@ -13,6 +13,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -48,6 +49,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.capsopasme.scanner.core.data.Deletion
 import com.capsopasme.scanner.core.model.DocumentSummary
 import com.capsopasme.scanner.core.model.Folder
+import com.capsopasme.scanner.core.ui.FittingText
 import com.capsopasme.scanner.core.ui.R as UiR
 
 @Composable
@@ -83,6 +86,7 @@ internal fun LibraryScreen(
         ActivityResultContracts.PickMultipleVisualMedia(MAX_IMPORT),
         viewModel::import,
     )
+    var backupTask by rememberSaveable { mutableStateOf<BackupTask?>(null) }
     val currentOnOpen by rememberUpdatedState(onOpen)
     LaunchedEffect(import) {
         val result = (import as? ImportState.Finished)?.result ?: return@LaunchedEffect
@@ -107,6 +111,8 @@ internal fun LibraryScreen(
                         .build(),
                 )
             },
+            onBackUp = { backupTask = BackupTask.BackUp },
+            onRestore = { backupTask = BackupTask.Restore },
             // Only words that are on the pages can be shown there.
             onOpen = { id -> onOpen(id, state.filter.query.takeIf { id in state.excerpts }) },
             onToggleFolder = viewModel::toggleFolder,
@@ -127,6 +133,7 @@ internal fun LibraryScreen(
             onUndo = viewModel::undo,
         ),
     )
+    BackupDialogs(backupTask, onClose = { backupTask = null })
     (import as? ImportState.Finished)?.result?.takeIf { it.failed > 0 }?.let { result ->
         val close = {
             viewModel.onImportHandled()
@@ -144,6 +151,8 @@ internal fun LibraryScreen(
 internal class LibraryActions(
     val onScan: () -> Unit = {},
     val onImport: () -> Unit = {},
+    val onBackUp: () -> Unit = {},
+    val onRestore: () -> Unit = {},
     val onOpen: (documentId: String) -> Unit = {},
     val onToggleFolder: (folderId: String) -> Unit = {},
     val onToggleTag: (tagId: String) -> Unit = {},
@@ -196,14 +205,23 @@ internal fun LibraryContent(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item(key = "title", span = { GridItemSpan(maxLineSpan) }) {
-                Row(Modifier.padding(top = 28.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The import gets its own line when there is no room for it next to the title.
+                FlowRow(
+                    Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         stringResource(R.string.library_title),
                         style = MaterialTheme.typography.headlineLarge,
                         color = MaterialTheme.colorScheme.onBackground,
-                        modifier = Modifier.weight(1f).semantics { heading() },
+                        modifier = Modifier.semantics { heading() },
                     )
-                    ImportButton(import, actions.onImport)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        ImportButton(import, actions.onImport)
+                        // It would not be the time for a backup.
+                        if (import == null) BackupMenu(hasDocuments = state.totalCount > 0, actions)
+                    }
                 }
             }
             // A filter must be there to be seen, and to be cleared, even when the last document is gone.
@@ -303,6 +321,8 @@ private fun ScanButton(state: LibraryUiState, onScan: () -> Unit) {
 private fun SelectionBar(selection: List<DocumentSummary>, folders: List<Folder>, actions: LibraryActions) {
     var isMoving by remember { mutableStateOf(false) }
     var isRenaming by remember { mutableStateOf(false) }
+    // It has to be there still when the user comes back from picking a place for the files.
+    var isSharing by rememberSaveable { mutableStateOf(false) }
     Surface(
         Modifier.padding(horizontal = 12.dp).widthIn(max = 480.dp).fillMaxWidth(),
         shape = MaterialTheme.shapes.extraLarge,
@@ -311,17 +331,19 @@ private fun SelectionBar(selection: List<DocumentSummary>, folders: List<Folder>
     ) {
         Row(Modifier.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             BarButton(UiR.drawable.ic_close, R.string.selection_end, actions.onClearSelection)
-            Text(
+            FittingText(
                 pluralStringResource(R.plurals.selected, selection.size, selection.size),
                 Modifier.weight(1f).padding(horizontal = 4.dp).semantics { liveRegion = LiveRegionMode.Polite },
                 style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
             BarButton(UiR.drawable.ic_folder, R.string.folder_move) { isMoving = true }
             BarButton(UiR.drawable.ic_sell, R.string.tags, actions.onStartTagging)
             BarButton(UiR.drawable.ic_delete, R.string.document_delete, actions.onDeleteSelected)
             Menu(stringResource(R.string.document_more)) { close ->
+                MenuItem(R.string.document_share, UiR.drawable.ic_share) {
+                    close()
+                    isSharing = true
+                }
                 MenuItem(R.string.select_all, UiR.drawable.ic_select_all) {
                     close()
                     actions.onSelectAll()
@@ -346,6 +368,7 @@ private fun SelectionBar(selection: List<DocumentSummary>, folders: List<Folder>
             onDismiss = { isMoving = false },
         )
     }
+    if (isSharing) ExportSheet(selection.map(DocumentSummary::id), selection.sumOf(DocumentSummary::pageCount), onDismiss = { isSharing = false })
     if (isRenaming && selection.size == 1) {
         NameDialog(
             R.string.rename, selection.single().title, others = emptyList(),
@@ -357,6 +380,20 @@ private fun SelectionBar(selection: List<DocumentSummary>, folders: List<Folder>
 @Composable
 private fun BarButton(icon: Int, description: Int, onClick: () -> Unit) {
     IconButton(onClick) { Icon(painterResource(icon), stringResource(description)) }
+}
+
+@Composable
+private fun BackupMenu(hasDocuments: Boolean, actions: LibraryActions) = Menu(stringResource(R.string.document_more)) { close ->
+    if (hasDocuments) {
+        MenuItem(R.string.backup_menu, UiR.drawable.ic_archive) {
+            close()
+            actions.onBackUp()
+        }
+    }
+    MenuItem(R.string.restore_menu, UiR.drawable.ic_unarchive) {
+        close()
+        actions.onRestore()
+    }
 }
 
 @Composable

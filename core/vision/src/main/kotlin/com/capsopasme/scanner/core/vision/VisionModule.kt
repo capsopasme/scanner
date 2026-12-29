@@ -26,6 +26,9 @@ internal interface VisionModule {
     fun textRecognizer(implementation: DefaultTextRecognizer): TextRecognizer
 
     @Binds
+    fun pageCopies(implementation: DefaultPageCopies): PageCopies
+
+    @Binds
     fun pagePreviews(implementation: DefaultPagePreviews): PagePreviews
 
     @Binds

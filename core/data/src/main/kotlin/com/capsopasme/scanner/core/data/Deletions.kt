@@ -49,6 +49,9 @@ interface Deletions {
     /** Brings [deletion] back. Does nothing when it is too late. */
     suspend fun undo(deletion: Deletion)
 
+    /** Removes what could still be brought back, at once. */
+    suspend fun finishNow()
+
     /** Removes what was still waiting when the app was last closed. Call once when the app starts. */
     suspend fun finishLeftovers()
 }
@@ -184,6 +187,15 @@ internal class DefaultDeletions @Inject constructor(
                 is Deletion.OfDocuments -> dao.markDocuments(deletion.documentIds, null)
             }
             _undoable.value = null
+        }
+    }.await()
+
+    override suspend fun finishNow() = scope.async {
+        turn.withLock {
+            val deletion = _undoable.value ?: return@withLock
+            expiry?.cancel()
+            _undoable.value = null
+            finish(deletion)
         }
     }.await()
 

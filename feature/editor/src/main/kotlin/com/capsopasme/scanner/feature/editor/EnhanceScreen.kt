@@ -41,12 +41,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.capsopasme.scanner.core.model.PageFilter
 import com.capsopasme.scanner.core.model.PageLook
+import com.capsopasme.scanner.core.ui.FittingText
 import com.capsopasme.scanner.core.ui.LightSystemBarIcons
+import com.capsopasme.scanner.core.ui.LimitedTextScale
 import com.capsopasme.scanner.core.ui.R as UiR
 import com.capsopasme.scanner.core.ui.ScannerTheme
 import com.capsopasme.scanner.core.ui.label
@@ -120,43 +123,45 @@ internal fun EnhanceContent(state: EnhanceUiState, actions: EnhanceActions) {
         if (state.pageCount > 1) {
             Scope(state, isTurning = tool == EnhanceTool.Rotate, actions.onAllPages)
         }
-        Row(
-            Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(Modifier.selectableGroup()) {
-                for (entry in EnhanceTool.entries) {
-                    val isSelected = entry == tool
-                    Tool(
-                        entry.icon, stringResource(entry.text), enabled = true, onClick = { tool = entry },
-                        modifier = Modifier.semantics {
-                            role = Role.Tab
-                            selected = isSelected
-                        },
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                    )
-                }
-            }
-            Button(
-                actions.onApply,
-                Modifier.weight(1f).padding(start = 8.dp),
-                enabled = state.isReady,
-                contentPadding = PaddingValues(vertical = 14.dp),
+        LimitedTextScale {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 8.dp, end = 16.dp, top = 8.dp, bottom = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                val saving = state.work as? EnhanceUiState.Work.Saving
-                if (saving == null) {
-                    Text(stringResource(R.string.editor_apply), maxLines = 1)
-                } else {
-                    CircularProgressIndicator(
-                        Modifier.size(20.dp), color = MaterialTheme.colorScheme.onSurface, trackColor = Color.Transparent, strokeWidth = 2.dp,
-                    )
-                    if (saving.total > 0) {
-                        Text(
-                            stringResource(R.string.enhance_saving, minOf(saving.done + 1, saving.total), saving.total),
-                            Modifier.padding(start = 8.dp), maxLines = 1,
+                Row(Modifier.selectableGroup()) {
+                    for (entry in EnhanceTool.entries) {
+                        val isSelected = entry == tool
+                        Tool(
+                            entry.icon, stringResource(entry.text), enabled = true, onClick = { tool = entry },
+                            modifier = Modifier.semantics {
+                                role = Role.Tab
+                                selected = isSelected
+                            },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
                         )
+                    }
+                }
+                Button(
+                    actions.onApply,
+                    Modifier.weight(1f).padding(start = 8.dp),
+                    enabled = state.isReady,
+                    contentPadding = PaddingValues(vertical = 14.dp),
+                ) {
+                    val saving = state.work as? EnhanceUiState.Work.Saving
+                    if (saving == null) {
+                        FittingText(stringResource(R.string.editor_apply))
+                    } else {
+                        CircularProgressIndicator(
+                            Modifier.size(20.dp), color = MaterialTheme.colorScheme.onSurface, trackColor = Color.Transparent, strokeWidth = 2.dp,
+                        )
+                        if (saving.total > 0) {
+                            FittingText(
+                                stringResource(R.string.enhance_saving, minOf(saving.done + 1, saving.total), saving.total),
+                                Modifier.padding(start = 8.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -214,7 +219,8 @@ private fun Preview(state: EnhanceUiState, showGrid: Boolean, onDismissProblem: 
             if (isChanged && !showGrid) stringResource(R.string.enhance_compare) else "",
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 6.dp),
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 6.dp),
+            textAlign = TextAlign.Center,
         )
     }
 }

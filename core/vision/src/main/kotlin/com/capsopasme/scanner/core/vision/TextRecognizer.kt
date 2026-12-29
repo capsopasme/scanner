@@ -27,7 +27,10 @@ interface TextRecognizer {
      */
     suspend fun read(image: File, betweenLines: suspend () -> Unit = {}): PageText
 
-    /** Frees the memory that is kept to be fast. The next page takes a little longer. */
+    /** Gets ready, so that the next page does not take longer than others. */
+    suspend fun prepare()
+
+    /** Frees the memory that is kept to be fast. */
     fun rest()
 }
 
@@ -82,6 +85,8 @@ internal class DefaultTextRecognizer @Inject constructor(
         val (a, b, c, d) = corners.map { NormPoint((it.x / page.cols()).toFloat(), (it.y / page.rows()).toFloat()) }
         return Quad(a, b, c, d)
     }
+
+    override suspend fun prepare() = withContext(dispatcher) { models.prepare() }
 
     override fun rest() = models.release()
 

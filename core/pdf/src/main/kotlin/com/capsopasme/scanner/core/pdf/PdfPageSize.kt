@@ -6,6 +6,10 @@ import kotlin.math.min
 
 /** A page size in PDF points (1/72 inch). */
 data class PdfPageSize(val width: Double, val height: Double) {
+    /** This sheet, turned so that an image of the given size fits best. */
+    fun orientedLike(imageWidth: Int, imageHeight: Int): PdfPageSize =
+        if ((imageWidth > imageHeight) == (width > height)) this else PdfPageSize(height, width)
+
     companion object {
         val A4 = PdfPageSize(595.276, 841.89)
         val Letter = PdfPageSize(612.0, 792.0)

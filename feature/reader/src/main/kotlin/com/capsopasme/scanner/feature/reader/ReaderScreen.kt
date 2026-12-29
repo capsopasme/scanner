@@ -59,6 +59,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.capsopasme.scanner.core.data.ShareIntents
 import com.capsopasme.scanner.core.model.PageText
+import com.capsopasme.scanner.core.ui.FittingText
 import com.capsopasme.scanner.core.ui.R as UiR
 import com.capsopasme.scanner.core.ui.copyText
 
@@ -223,7 +224,7 @@ private fun TextBar(
                 }
                 BarState.Selected -> {
                     val selected = selection?.let { text?.text?.substring(it.min, it.max) }.orEmpty()
-                    TextButton(onSelectAll) { Text(stringResource(R.string.reader_select_all), maxLines = 1) }
+                    TextButton(onSelectAll) { FittingText(stringResource(R.string.reader_select_all)) }
                     IconButton({ onShare(selected) }) {
                         Icon(painterResource(UiR.drawable.ic_share), stringResource(R.string.reader_share))
                     }
@@ -250,7 +251,7 @@ private fun Note(text: Int, modifier: Modifier = Modifier) = Text(
 private fun RowScope.ButtonLabel(icon: Int, text: Int) {
     Icon(painterResource(icon), contentDescription = null, Modifier.size(20.dp))
     Spacer(Modifier.width(8.dp))
-    Text(stringResource(text), maxLines = 1, overflow = TextOverflow.Ellipsis)
+    FittingText(stringResource(text))
 }
 
 private val ButtonPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)

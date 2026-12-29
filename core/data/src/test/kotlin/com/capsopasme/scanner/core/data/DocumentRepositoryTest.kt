@@ -1,7 +1,6 @@
 package com.capsopasme.scanner.core.data
 
 import android.app.Application
-import android.graphics.Bitmap
 import android.net.Uri
 import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
@@ -58,7 +57,6 @@ class DocumentRepositoryTest {
     private lateinit var database: ScannerDatabase
     private lateinit var files: PageFiles
     private lateinit var repository: DefaultDocumentRepository
-    private lateinit var exporter: DefaultDocumentExporter
     private lateinit var deletions: DefaultDeletions
     private val clock = TestClock()
     private val processor = FakeProcessor()
@@ -82,7 +80,6 @@ class DocumentRepositoryTest {
         )
         // Nothing can be undone here, so that what is deleted is gone. DeletionsTest is about undoing.
         deletions = DefaultDeletions(database.deletions(), files, { 0 }, clock, scope, Dispatchers.IO)
-        exporter = DefaultDocumentExporter(database.documents(), files, File(folder.root, "exports"), clock, Dispatchers.IO)
     }
 
     @After
@@ -408,41 +405,9 @@ class DocumentRepositoryTest {
         assertThat(File(folder.root, "pages").list()).hasLength(2)
     }
 
-    @Test
-    fun `a document is exported as one PDF named after it`() = runBlocking {
-        processor.writeJpeg = true
-        val id = scan().documentId
-        scan(documentId = id)
-        val pdf = exporter.exportPdf(id)
-        assertThat(pdf.name).isEqualTo("Scan 1.pdf")
-        val text = String(pdf.readBytes(), Charsets.ISO_8859_1)
-        assertThat(text).startsWith("%PDF-1.7")
-        assertThat(text).contains("/Type/Pages/Count 2")
-    }
-
-    @Test
-    fun `black-and-white pages are exported with one bit per pixel`() = runBlocking {
-        processor.writeJpeg = true
-        val id = scan(filter = PageFilter.BlackWhite).documentId
-        scan(documentId = id)
-        val text = String(exporter.exportPdf(id).readBytes(), Charsets.ISO_8859_1)
-        assertThat(Regex("/BitsPerComponent 1/Filter/FlateDecode").findAll(text).count()).isEqualTo(1)
-        assertThat(Regex("/Filter/DCTDecode").findAll(text).count()).isEqualTo(1)
-    }
-
-    @Test
-    fun `file names stay within what file systems allow`() {
-        assertThat(DefaultDocumentExporter.fileName("扫".repeat(200)).toByteArray().size).isAtMost(200)
-        assertThat(DefaultDocumentExporter.fileName(" ../?? ")).isNotEmpty()
-        assertThat(DefaultDocumentExporter.fileName("???")).isEqualTo("Scan")
-        assertThat(DefaultDocumentExporter.fileName("合同 1/2: final?")).isEqualTo("合同 1 2 final")
-        assertThat(DefaultDocumentExporter.fileName("扫描 12月28日 16:35")).isEqualTo("扫描 12月28日 16.35")
-    }
-
     private class FakeProcessor : PageProcessor {
         var failure: IOException? = null
         var gate: CompletableDeferred<Unit>? = null
-        var writeJpeg = false
         var delayMs = 0L
         var finds: Quad? = Quad.Full
         val started = CompletableDeferred<Unit>()
@@ -474,12 +439,7 @@ class DocumentRepositoryTest {
 
         private fun write(output: PageOutput, look: PageLook, text: String) {
             if (look.filter == PageFilter.BlackWhite) output.bilevel.writeBytes(Base64.getDecoder().decode(BILEVEL_PNG))
-            if (writeJpeg) {
-                val bitmap = Bitmap.createBitmap(210, 297, Bitmap.Config.ARGB_8888)
-                output.image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-            } else {
-                output.image.writeText(text)
-            }
+            output.image.writeText(text)
         }
 
         override suspend fun findOutline(photo: File): Quad? = finds

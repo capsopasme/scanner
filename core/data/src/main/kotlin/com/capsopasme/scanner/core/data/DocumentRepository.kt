@@ -196,7 +196,7 @@ internal class DefaultDocumentRepository @Inject constructor(
             if (!dao.replace(old, page)) throw IOException("The page no longer exists")
             old.documentId
         }
-        withContext(io) { files.delete(pageId) }
+        files.changes.withLock { withContext(io) { files.delete(pageId) } }
         saved
     }.await()
 
@@ -234,12 +234,6 @@ internal class DefaultDocumentRepository @Inject constructor(
         }
     }
 
-    /**
-     * Changes to pages take turns. Otherwise two of them could start from the same revision and write to
-     * the same file, for example while a whole document is getting a new look in the background.
-     */
-    private val changes = Mutex()
-
     override suspend fun setOutline(pageId: String, outline: Quad) = scope.async {
         if (!change(pageId, straighten = true) { it.copy(outline = outline) }) throw IOException("The page no longer exists")
     }.await()
@@ -259,7 +253,7 @@ internal class DefaultDocumentRepository @Inject constructor(
     }.await()
 
     /** Writes a page anew if [edit] changes it. Returns false when the page is gone. */
-    private suspend fun change(pageId: String, straighten: Boolean, edit: (PageEdit) -> PageEdit): Boolean = changes.withLock {
+    private suspend fun change(pageId: String, straighten: Boolean, edit: (PageEdit) -> PageEdit): Boolean = files.changes.withLock {
         val page = dao.page(pageId) ?: return@withLock false
         val before = page.toEdit()
         val wanted = edit(before)

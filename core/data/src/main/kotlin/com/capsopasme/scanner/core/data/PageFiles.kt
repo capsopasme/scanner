@@ -3,6 +3,8 @@ package com.capsopasme.scanner.core.data
 import com.capsopasme.scanner.core.vision.PageOutput
 import java.io.File
 import java.io.IOException
+import java.util.UUID
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * The image files of every page, in the app's private storage:
@@ -17,9 +19,18 @@ import java.io.IOException
  * A page that is changed gets a new file. The old one stays valid until the database points to
  * the new one, and image caches can never show an outdated picture.
  *
- * [captures] is where a photo waits before it becomes a page.
+ * [captures] is where a photo waits before it becomes a page, and [incoming] where a backup is unpacked.
  */
-internal class PageFiles(private val root: File, private val captures: File) {
+internal class PageFiles(
+    private val root: File, private val captures: File, private val incoming: File = File(root.parentFile, "incoming"),
+) {
+    /**
+     * Held while the files of a page are replaced. Otherwise two changes could start from the same revision
+     * and write to the same file, for example while a whole document is getting a new look in the background.
+     * A backup holds it from beginning to end, so that no file goes away before it was copied.
+     */
+    val changes = Mutex()
+
     fun original(pageId: String) = File(folder(pageId), "original.jpg")
 
     fun image(pageId: String, revision: Int) = File(folder(pageId), "${name(revision)}.jpg")
@@ -46,6 +57,24 @@ internal class PageFiles(private val root: File, private val captures: File) {
         }
     }
 
+    /** All files of a page, in the order in which a backup has them. */
+    fun all(pageId: String, revision: Int, hasBilevel: Boolean): List<File> =
+        listOfNotNull(original(pageId), image(pageId, revision), if (hasBilevel) bilevel(pageId, revision) else null)
+
+    /** A new folder for files that belong to nothing yet. */
+    fun newIncoming(): File = File(incoming, UUID.randomUUID().toString()).also {
+        if (!it.mkdirs()) throw IOException("Cannot create a folder")
+    }
+
+    /** Moves in the folder of a page that is not in the database. */
+    fun adoptFolder(pageId: String, files: File) {
+        val target = folder(pageId)
+        // Left behind when a scan was cut short.
+        target.deleteRecursively()
+        target.parentFile?.mkdirs()
+        if (!files.renameTo(target)) throw IOException("Cannot move the files of page $pageId")
+    }
+
     fun delete(pageId: String) {
         folder(pageId).deleteRecursively()
     }
@@ -55,7 +84,7 @@ internal class PageFiles(private val root: File, private val captures: File) {
      * Recent ones are spared, because their page may be about to be saved.
      */
     fun sweep(knownPageIds: Set<String>, olderThan: Long) {
-        (root.listFiles().orEmpty().filter { it.name !in knownPageIds } + captures.listFiles().orEmpty())
+        (root.listFiles().orEmpty().filter { it.name !in knownPageIds } + captures.listFiles().orEmpty() + incoming.listFiles().orEmpty())
             .filter { it.lastModified() < olderThan }
             .forEach(File::deleteRecursively)
     }

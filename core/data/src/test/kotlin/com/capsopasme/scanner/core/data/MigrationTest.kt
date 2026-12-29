@@ -28,7 +28,7 @@ class MigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Application>()
 
     /** Builds a database from the schema that was recorded when that version was released. */
-    private suspend fun create(version: Int, vararg rows: String): String {
+    internal suspend fun create(version: Int, vararg rows: String): String {
         val name = "version-$version.db"
         val file = context.getDatabasePath(name).apply { parentFile!!.mkdirs() }
         val schema = File("schemas/com.capsopasme.scanner.core.data.ScannerDatabase/$version.json").readText()
@@ -106,7 +106,7 @@ class MigrationTest {
             "INSERT INTO pages VALUES ('p', 'd', 0, '0,0;1,0;1,1;0,1', 2970, 2100, 1000, 2, 'magic', 0, 0, 1, 0, NULL)",
         )
         val document = open(name) { database ->
-            assertThat(database.texts().unread().first()).containsExactly(UnreadPage("p", 2))
+            assertThat(database.texts().unread().first()).containsExactly(UnreadPage("p", "d", 2))
         }
         assertThat(document.folder?.name).isEqualTo("Taxes")
     }

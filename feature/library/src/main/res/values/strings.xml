@@ -15,11 +15,10 @@
   <string name="document_more">More options</string>
   <string name="document_page">Page %1$d of %2$d</string>
   <string name="document_add_page">Add page</string>
-  <string name="document_share">Share PDF</string>
-  <string name="document_exporting">Making PDF…</string>
+  <string name="document_share">Share</string>
+  <string name="document_exporting">Just a moment…</string>
   <string name="document_delete">Delete</string>
   <string name="document_cancel">Cancel</string>
-  <string name="document_export_failed_title">The PDF couldn\'t be made</string>
   <string name="document_export_failed_text">Check that the phone has free space, then try again.</string>
   <string name="document_ok">OK</string>
   <string name="library_import">Import photos</string>
@@ -102,4 +101,64 @@
   <string name="find_previous">Previous match</string>
   <string name="find_next">Next match</string>
   <string name="find_close">Stop showing matches</string>
+
+  <string name="export_title">Share or save</string>
+  <string name="export_pdf">PDF</string>
+  <string name="export_jpeg">JPEG</string>
+  <string name="export_png">PNG</string>
+  <string name="export_quality">Quality</string>
+  <string name="export_quality_high">High</string>
+  <string name="export_quality_medium">Medium</string>
+  <string name="export_quality_small">Small</string>
+  <string name="export_quality_high_hint">Every detail of the scan.</string>
+  <string name="export_quality_medium_hint">Good for printing.</string>
+  <string name="export_quality_small_hint">Good for reading, and easy to send.</string>
+  <string name="export_paper">Page size</string>
+  <string name="export_paper_scanned">As scanned</string>
+  <string name="export_paper_a4">A4</string>
+  <string name="export_paper_letter">Letter</string>
+  <string name="export_text">Searchable text</string>
+  <string name="export_text_hint">The text in the PDF can be searched and copied.</string>
+  <!-- Page count, then file size: "3 pages · about 2.4 MB" -->
+  <string name="export_size">%1$s · about %2$s</string>
+  <string name="export_reading">Reading the text, page %1$d of %2$d…</string>
+  <string name="export_writing">Writing page %1$d of %2$d…</string>
+  <string name="export_saved">Saved</string>
+  <string name="export_saved_gallery">Saved to Pictures/%1$s</string>
+  <string name="export_failed_title">This didn\'t work</string>
+
+  <string name="backup_menu">Back up</string>
+  <string name="restore_menu">Restore a backup</string>
+  <string name="backup_title">Back up everything</string>
+  <string name="backup_text">Puts all documents into one file, with their photos, text, folders and tags. Keep it somewhere other than on this phone.</string>
+  <string name="backup_not_encrypted">The file is not encrypted. Anyone who gets hold of it can read your documents.</string>
+  <string name="backup_size">It will take about %1$s.</string>
+  <string name="backup_size_unknown">Checking how large it will be…</string>
+  <string name="backup_continue">Choose a place</string>
+  <string name="backup_file_name">Scanner backup %1$s.zip</string>
+  <string name="backup_running">Backing up…</string>
+  <string name="backup_keep_open">Keep the app open until this is done.</string>
+  <string name="backup_done">Backup saved</string>
+  <string name="backup_done_text">All documents are in it.</string>
+  <string name="restore_title">Restore a backup</string>
+  <string name="restore_text">Adds the documents from a backup that are not here. Documents that are here stay as they are.</string>
+  <string name="restore_continue">Choose a file</string>
+  <string name="restore_running">Restoring…</string>
+  <string name="restore_done">Backup restored</string>
+  <string name="restore_nothing_added">No documents were added.</string>
+  <plurals name="restore_added">
+    <item quantity="one">%d document was added.</item>
+    <item quantity="other">%d documents were added.</item>
+  </plurals>
+  <plurals name="restore_already_here">
+    <item quantity="one">%d was here already.</item>
+    <item quantity="other">%d were here already.</item>
+  </plurals>
+  <plurals name="restore_damaged_pages">
+    <item quantity="one">%d page is missing, because the backup is damaged.</item>
+    <item quantity="other">%d pages are missing, because the backup is damaged.</item>
+  </plurals>
+  <string name="restore_not_a_backup">This file is not a backup from this app.</string>
+  <string name="restore_damaged">The backup is damaged and cannot be read.</string>
+  <string name="restore_too_new">The backup is from a newer version of this app. Update the app, then try again.</string>
 </resources>

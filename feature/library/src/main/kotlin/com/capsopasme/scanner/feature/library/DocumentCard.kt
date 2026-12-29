@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.capsopasme.scanner.core.data.Excerpt
 import com.capsopasme.scanner.core.model.DocumentSummary
+import com.capsopasme.scanner.core.ui.isTextLarge
 import com.capsopasme.scanner.core.ui.R as UiR
 import com.capsopasme.scanner.core.ui.drawPageOutline
 
@@ -87,11 +88,12 @@ internal fun DocumentCard(
             if (isSelecting) SelectionMark(isSelected, Modifier.align(Alignment.TopEnd).padding(8.dp))
         }
         Spacer(Modifier.height(10.dp))
+        val lines = if (isTextLarge) 2 else 1
         Text(
             highlighted(document.title, query),
             style = MaterialTheme.typography.titleSmall,
             color = scheme.onBackground,
-            maxLines = 1,
+            maxLines = lines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp),
         )
@@ -103,7 +105,7 @@ internal fun DocumentCard(
             ),
             style = MaterialTheme.typography.bodySmall,
             color = scheme.onSurfaceVariant,
-            maxLines = 1,
+            maxLines = lines,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp),
         )
@@ -122,7 +124,7 @@ internal fun DocumentCard(
                 highlighted(it, query),
                 style = MaterialTheme.typography.bodySmall,
                 color = scheme.primary,
-                maxLines = 1,
+                maxLines = lines,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(horizontal = 2.dp),
             )

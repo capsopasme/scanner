@@ -15,9 +15,7 @@ camera; the build fails if a library tries to add another.
 | 3 | Five filters, brightness, contrast, rotation, automatic straightening | ✅ |
 | 4 | Page reordering, folders, tags, search by name, rename, undo | ✅ |
 | 5 | On-device OCR for Chinese and English, copying text, search inside pages, turning pages upright | ✅ |
-| 6 | Page sizes, quality, JPEG/PNG, searchable PDF, backup, performance and accessibility | |
-
-Requirements already set for later phases are in [docs/roadmap.md](docs/roadmap.md).
+| 6 | Page sizes, quality, JPEG/PNG, searchable PDF, backup, performance and accessibility | ✅ |
 
 ## Install
 
@@ -42,10 +40,10 @@ are missing: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`
 ```
 app               navigation, manifest, signing, permission check
 core/model        plain Kotlin types
-core/data         database, page files, export
+core/data         database, page files, export, backup
 core/vision       page detection, flattening, filters and text recognition (OpenCV)
 core/pdf          PDF writer, plain Kotlin
-core/ui           theme, icons, names of filters, the page outline
+core/ui           theme, icons, names of filters, the page outline, large text
 feature/scan      camera screen: auto-capture, batch mode, import
 feature/editor    corner editor, filters and rotation
 feature/library   document list, search, folders and tags, document and page overview
@@ -53,8 +51,10 @@ feature/reader    one page close up, selecting and copying its text
 build-logic       settings shared by all modules
 ```
 
-Features depend on core modules and never on each other. Every screen has one view model with one state.
+Features depend on core modules and never on each other. Every screen, and every dialog that does more than ask, has
+one view model with one state.
 
 More: [how pages are detected](docs/detection.md), [how they are cleaned up](docs/enhancement.md),
-[how text is read](docs/text.md), [how documents are kept](docs/documents.md), [testing](docs/testing.md),
+[how text is read](docs/text.md), [how documents are kept](docs/documents.md),
+[how they are exported](docs/export.md), [backup and restore](docs/backup.md), [testing](docs/testing.md),
 [third-party components](THIRD_PARTY.md).

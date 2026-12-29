@@ -3,5 +3,7 @@ plugins {
 }
 
 dependencies {
+    api(projects.core.model)
+
     testImplementation(libs.pdfbox)
 }

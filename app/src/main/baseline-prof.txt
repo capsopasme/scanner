@@ -1,0 +1,4 @@
+# Compiled when the app is installed, not after it has been slow for a while. The app is small enough to have
+# all of its own code in here. The libraries bring their own lists.
+HSPLcom/capsopasme/scanner/**;->**(**)**
+Lcom/capsopasme/scanner/**;

@@ -212,6 +212,7 @@ class LibraryViewModelTest {
         override fun ofDocument(documentId: String): Flow<Map<String, PageText>> = emptyFlow()
         override fun find(words: List<String>): Flow<TextMatches> = matches[words.joinToString(" ")] ?: flowOf(TextMatches())
         override fun setCameraOpen(isOpen: Boolean) = Unit
+        override suspend fun readNow(documentIds: Set<String>, onProgress: (done: Int, total: Int) -> Unit) = Unit
         override suspend fun keepReading() = Unit
     }
 
@@ -241,6 +242,7 @@ class LibraryViewModelTest {
             deleted += documentIds
         }
         override suspend fun undo(deletion: Deletion) = Unit
+        override suspend fun finishNow() = Unit
         override suspend fun finishLeftovers() = Unit
     }
 

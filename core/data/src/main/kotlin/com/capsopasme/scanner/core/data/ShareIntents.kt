@@ -8,17 +8,16 @@ import java.io.File
 
 /** Opens the system share sheet. */
 object ShareIntents {
-    private const val PDF = "application/pdf"
-
-    /** For a file made by [DocumentExporter]. */
-    fun pdf(context: Context, file: File): Intent {
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.exports", file)
-        val send = Intent(Intent.ACTION_SEND)
-            .setType(PDF)
-            .putExtra(Intent.EXTRA_STREAM, uri)
+    /** For files made by [DocumentExporter]. */
+    fun files(context: Context, files: List<File>, mimeType: String): Intent {
+        val uris = files.map { FileProvider.getUriForFile(context, "${context.packageName}.exports", it) }
+        val send = Intent(if (uris.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE)
+            .setType(mimeType)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        if (uris.size == 1) send.putExtra(Intent.EXTRA_STREAM, uris.single()) else send.putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris))
         // The share sheet reads the preview, and passes on the permission, from the clip data.
-        send.clipData = ClipData.newUri(context.contentResolver, file.name, uri)
+        send.clipData = ClipData.newUri(context.contentResolver, files.first().name, uris.first())
+            .apply { uris.drop(1).forEach { addItem(ClipData.Item(it)) } }
         return Intent.createChooser(send, null)
     }
 

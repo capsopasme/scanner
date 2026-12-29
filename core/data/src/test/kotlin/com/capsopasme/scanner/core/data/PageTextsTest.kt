@@ -206,12 +206,48 @@ class PageTextsTest {
     }
 
     @Test
+    fun `the camera finds everything ready`() = runBlocking<Unit> {
+        startReading()
+        texts.setCameraOpen(true)
+        withTimeout(5_000) { while (!recognizer.isReady) delay(5) }
+    }
+
+    @Test
     fun `reading waits while the phone is warm`() = runBlocking<Unit> {
         isTooWarm = true
         page("a1", "text")
         startReading()
         delay(100)
         assertThat(recognizer.read).isEmpty()
+    }
+
+    @Test
+    fun `what someone is waiting for is read first, even while the phone is warm`() = runBlocking<Unit> {
+        isTooWarm = true
+        page("a1", "one", createdAt = 1)
+        page("a2", "two", createdAt = 2)
+        page("b1", "three", createdAt = 3)
+        startReading()
+        val progress = CopyOnWriteArrayList<Pair<Int, Int>>()
+        withTimeout(5_000) { texts.readNow(setOf("a")) { done, total -> progress += done to total } }
+        assertThat(textOf("a")).containsExactly("a1", "one", "a2", "two")
+        assertThat(progress.first()).isEqualTo(0 to 2)
+        assertThat(progress.last()).isEqualTo(2 to 2)
+        assertThat(recognizer.read).containsExactly("a2/page.jpg", "a1/page.jpg").inOrder()
+        // Nothing left to wait for.
+        withTimeout(5_000) { texts.readNow(setOf("a")) }
+        delay(50)
+        assertThat(texts.unreadCount.first()).isEqualTo(1)
+    }
+
+    @Test
+    fun `waiting ends when a page cannot be read`() = runBlocking<Unit> {
+        page("a1", "good")
+        page("a2", "bad")
+        recognizer.texts.remove("a2/page.jpg")
+        startReading()
+        withTimeout(5_000) { texts.readNow(setOf("a")) }
+        assertThat(textOf("a")).containsExactly("a1", "good")
     }
 
     @Test
@@ -259,6 +295,15 @@ class PageTextsTest {
             return PageText(text.split("\n").map { line -> TextLine(line, Quad.Full, List(line.length + 1) { it / line.length.toFloat() }) })
         }
 
-        override fun rest() = Unit
+        @Volatile
+        var isReady = false
+
+        override suspend fun prepare() {
+            isReady = true
+        }
+
+        override fun rest() {
+            isReady = false
+        }
     }
 }

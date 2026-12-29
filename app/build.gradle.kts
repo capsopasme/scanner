@@ -16,7 +16,7 @@ android {
     defaultConfig {
         applicationId = "com.capsopasme.scanner"
         versionCode = providers.environmentVariable("VERSION_CODE").map(String::toInt).getOrElse(1)
-        versionName = "0.5.0"
+        versionName = "0.6.0"
     }
 
     androidResources {
@@ -93,11 +93,18 @@ dependencies {
     testImplementation(libs.truth)
 
     debugImplementation(libs.compose.ui.test.manifest)
+    constraints {
+        // The test libraries need these, and may not have others than the app they test.
+        debugImplementation(libs.androidx.concurrent.futures.ktx)
+        debugImplementation(libs.androidx.concurrent.futures)
+        debugImplementation(libs.error.prone.annotations)
+    }
     androidTestImplementation(libs.androidx.exifinterface)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.junit)
     androidTestImplementation(libs.androidx.test.rules)
     androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.compose.ui.test.accessibility)
     androidTestImplementation(libs.compose.ui.test.junit4)
     androidTestImplementation(libs.truth)
 }

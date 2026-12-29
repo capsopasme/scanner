@@ -62,6 +62,13 @@ internal class TextModels(private val open: (asset: String) -> InputStream) {
         return net.forward()
     }
 
+    @Synchronized
+    fun prepare() {
+        finder = finder ?: load(FINDER)
+        reader = reader ?: load(READER)
+        alphabet
+    }
+
     private fun load(asset: String): Net {
         OpenCv.ensureLoaded()
         return readNetwork(open(asset))

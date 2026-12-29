@@ -9,7 +9,9 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -19,6 +21,7 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.junit4.accessibility.enableAccessibilityChecks
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -31,18 +34,24 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toFile
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
+import com.capsopasme.scanner.core.data.ExportOptions
+import com.capsopasme.scanner.core.data.PaperSize
+import com.capsopasme.scanner.core.data.RestoreResult
 import com.capsopasme.scanner.core.data.ScanOptions
 import com.capsopasme.scanner.core.data.importAll
 import com.capsopasme.scanner.core.model.NormPoint
 import com.capsopasme.scanner.core.model.Page
 import com.capsopasme.scanner.core.model.PageFilter
 import com.google.common.truth.Truth.assertThat
+import com.google.common.truth.Truth.assertWithMessage
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -76,15 +85,22 @@ class ScanningTest {
         EntryPointAccessors.fromApplication(instrumentation.targetContext.applicationContext, TestAccess::class.java)
     }
 
+    /** What a screen reader or a finger would have trouble with, on any screen a test comes across. */
+    private val obstacles = ConcurrentHashMap.newKeySet<String>()
+
     /** The emulator's camera shows moving blocks, so photos are taken by hand here. */
     @Before
     fun setUp() = runBlocking {
+        if (Build.VERSION.SDK_INT >= 34) compose.enableAccessibilityChecks(Obstacles.finder(obstacles::add))
         access.preferences().update { ScanOptions(autoCapture = false, batch = false) }
         deleteEverything()
         // Until then, the screen offers to bring them back.
         access.deletions().undoable.first { it == null }
         Unit
     }
+
+    @After
+    fun everyoneCanUseIt() = assertWithMessage(obstacles.joinToString("\n")).that(obstacles).isEmpty()
 
     @After
     fun deleteEverything() = runBlocking {
@@ -126,7 +142,7 @@ class ScanningTest {
 
     /** Blocks are not pages. When none was found, the corner editor opens first, as it should. */
     private fun waitForDocument() {
-        val share = hasText("Share PDF")
+        val share = hasText("Share")
         val apply = hasText("Apply") and isEnabled()
         compose.waitUntil(CAMERA_TIMEOUT_MS) {
             (compose.onAllNodes(share).fetchSemanticsNodes() + compose.onAllNodes(apply).fetchSemanticsNodes()).isNotEmpty()
@@ -174,7 +190,7 @@ class ScanningTest {
         screenshot("crop")
         compose.onNodeWithTag("crop").performTouchInput { up() }
         compose.onNodeWithText("Apply").performClick()
-        compose.waitUntilExactlyOneExists(hasText("Share PDF"), CAMERA_TIMEOUT_MS)
+        compose.waitUntilExactlyOneExists(hasText("Share"), CAMERA_TIMEOUT_MS)
         val adjusted = pages().first()
         assertThat(adjusted.id).isEqualTo(before.first().id)
         assertThat(adjusted.edit.outline.bottomRight).isEqualTo(NormPoint(1f, 1f))
@@ -194,14 +210,14 @@ class ScanningTest {
         compose.waitUntilExactlyOneExists(apply, CAMERA_TIMEOUT_MS)
         screenshot("enhance")
         compose.onNode(apply).performClick()
-        compose.waitUntilExactlyOneExists(hasText("Share PDF"), CAMERA_TIMEOUT_MS)
+        compose.waitUntilExactlyOneExists(hasText("Share"), CAMERA_TIMEOUT_MS)
         val enhanced = pages()
         assertThat(enhanced.map { it.edit.look.filter }.toSet()).containsExactly(PageFilter.BlackWhite)
         assertThat(enhanced.map { it.edit.quarterTurns }).containsExactly(1, 0, 0).inOrder()
         assertThat(enhanced.first().width).isEqualTo(adjusted.height)
         assertThat(enhanced.all { it.image.exists() && it.bilevel!!.exists() }).isTrue()
         screenshot("enhanced")
-        val pdf = runBlocking { access.exporter().exportPdf(enhanced.first().documentId) }
+        val pdf = runBlocking { access.exporter().export(listOf(enhanced.first().documentId), ExportOptions()).single() }
         assertThat(Regex("/BitsPerComponent 1/Filter/FlateDecode").findAll(String(pdf.readBytes(), Charsets.ISO_8859_1)).count()).isEqualTo(3)
         checkPdf(pdf, pageCount = 3)
 
@@ -333,6 +349,7 @@ class ScanningTest {
             withTimeout(CAMERA_TIMEOUT_MS) { access.texts().ofDocument(page.documentId).first { it.isNotEmpty() } }.getValue(page.id)
         }
         assertThat(text.lines.map { it.text }).isEqualTo(lines)
+        checkThatTheTextIsInThePdf(page.documentId)
 
         // Found by a word in the middle of a sentence.
         val search = hasSetTextAction()
@@ -364,6 +381,62 @@ class ScanningTest {
             val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
             assertThat(clipboard.primaryClip!!.getItemAt(0).text.toString()).isEqualTo("deposit")
         }
+    }
+
+    private fun checkThatTheTextIsInThePdf(documentId: String) {
+        val pdf = runBlocking { access.exporter().export(listOf(documentId), ExportOptions(paper = PaperSize.A4)).single() }
+        if (Build.VERSION.SDK_INT < 35) return
+        assertThat(PdfText.read(pdf)).contains("甲方每月支付租金一千二百元。")
+        val (left, top) = PdfText.find(pdf, "租金")
+        // Drawn 6 characters in, in the second of the lines.
+        assertThat(left).isWithin(.02f).of((130 + 6 * 54) / 1240f)
+        assertThat(top).isWithin(.02f).of((460 - 50) / 1754f)
+    }
+
+    @Test
+    fun pagesAreSavedAsPicturesAndEverythingSurvivesABackup() {
+        val photo = File(instrumentation.targetContext.cacheDir, "photo.png")
+        val picture = Bitmap.createBitmap(1800, 2400, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(40, 90, 160)) }
+        photo.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        runBlocking { access.repository().startSession(null).importAll(List(2) { Uri.fromFile(photo) }, PageFilter.BlackWhite) {} }
+        photo.delete()
+        val document = runBlocking { access.repository().documents.first().single() }
+
+        // To the gallery, small.
+        compose.waitUntilExactlyOneExists(hasText(document.title), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithText(document.title).performClick()
+        compose.waitUntilExactlyOneExists(hasText("Share"), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithText("Share").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Share or save"), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithText("JPEG").performClick()
+        compose.onNodeWithText("Small").performClick()
+        screenshot("export")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntilDoesNotExist(hasText("Share or save"), CAMERA_TIMEOUT_MS)
+        val pictures = MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        val resolver = instrumentation.targetContext.contentResolver
+        val columns = arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.HEIGHT)
+        // The pictures that CI keeps are in there as well.
+        val ours = "${MediaStore.Images.Media.RELATIVE_PATH} = 'Pictures/Scanner/'"
+        val saved = resolver.query(pictures, columns, ours, null, null)!!.use { rows ->
+            generateSequence { if (rows.moveToNext()) rows.getString(0) to rows.getInt(1) else null }.toList()
+        }
+        resolver.delete(pictures, ours, null)
+        assertThat(saved.map { it.first.takeLast(7) }).containsExactly(" 01.jpg", " 02.jpg")
+        assertThat(saved.map { it.second }.toSet()).containsExactly(1640)
+
+        // Into a backup, gone, and back again.
+        val before = pages()
+        val backup = Uri.fromFile(File(instrumentation.targetContext.cacheDir, "backup.zip"))
+        runBlocking {
+            access.backups().create(backup) {}
+            access.deletions().deleteDocuments(setOf(document.id))
+            assertThat(access.backups().restore(backup) {}).isEqualTo(RestoreResult(added = 1, alreadyHere = 0, damagedPages = 0))
+        }
+        backup.toFile().delete()
+        val after = pages()
+        assertThat(after).isEqualTo(before)
+        assertThat(after.all { it.original.exists() && it.image.exists() && it.bilevel!!.exists() }).isTrue()
     }
 
     @Test
@@ -405,7 +478,7 @@ class ScanningTest {
 
         val document = runBlocking { access.repository().documents.first().single() }
         assertThat(document.pageCount).isEqualTo(2)
-        checkPdf(runBlocking { access.exporter().exportPdf(document.id) })
+        checkPdf(runBlocking { access.exporter().export(listOf(document.id), ExportOptions()).single() })
 
         compose.onNodeWithContentDescription("Back").performClick()
         compose.waitUntilExactlyOneExists(hasText("2 pages", substring = true), CAMERA_TIMEOUT_MS)

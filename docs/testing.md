@@ -7,10 +7,15 @@
 | `core/vision/src/sharedTest/.../TextTest` | Text, its places, and orientation on drawn pages |
 | `core/vision/src/androidTest` | That previews look like the pages that are saved; Chinese text in rows and columns |
 | `core/data/src/test/.../MigrationTest` | Databases exactly as earlier versions left them, built from the recorded schemas |
-| `app/src/androidTest` | Single and batch scans, corners, filters, turns, retake, import, PDF, page order, folders, text recognition, search, copying and undo, with an emulated camera |
+| `core/data/src/test/.../BackupsTest` | Backups from this and older versions, damaged, cut short, foreign and malicious ones |
+| `app/src/androidTest` | Single and batch scans, corners, filters, turns, retake, import, PDF, page order, folders, text recognition, search, copying, undo, export and backup, with an emulated camera |
 | `.github/scripts/smoke_test.py` | The same path through the shrunk release build, by tapping the screen |
 
 Screenshots are written to `build/outputs/screenshots` of each feature module and uploaded by CI.
+
+On Android 14 and later, the device tests also run Google's Accessibility Test Framework on every screen they come
+across. It looks for missing names, small touch targets and weak contrast, and any error fails the test. Robolectric
+cannot do that.
 
 ## Vision tests without a phone
 

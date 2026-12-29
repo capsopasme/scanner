@@ -20,10 +20,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.capsopasme.scanner.core.model.Folder
 import com.capsopasme.scanner.core.model.Tag
+import com.capsopasme.scanner.core.ui.FittingText
 import com.capsopasme.scanner.core.ui.R as UiR
 
 @Composable
@@ -51,7 +51,7 @@ internal fun MenuItem(text: Int, icon: Int, onClick: () -> Unit) {
 internal fun RowScope.ButtonLabel(icon: Int, text: String) {
     Icon(painterResource(icon), contentDescription = null, Modifier.size(20.dp))
     Spacer(Modifier.width(8.dp))
-    Text(text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    FittingText(text)
 }
 
 /** "Taxes · #2026 #receipt", or null for a document that is in no folder and has no tags. */

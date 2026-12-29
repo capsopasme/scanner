@@ -46,8 +46,9 @@ def wait_for(label: str, seconds: int = 90):
 def wait_for_any(*labels: str, seconds: int = 90):
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        if any(find(label) for label in labels):
-            return
+        for label in labels:
+            if find(label):
+                return label
         time.sleep(1)
     sys.exit(f"None of {labels} appeared")
 
@@ -66,12 +67,46 @@ def wait_for_document():
     """The emulator's camera shows no paper, so the corner editor may open first, as it should."""
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
-        if find("Share PDF"):
+        if find("Share"):
             return
         if find("Apply"):
             tap("Apply")
         time.sleep(1)
     sys.exit("The document never appeared")
+
+
+def measure_start():
+    """Only good for comparing: an emulator says little about how long this takes on a phone."""
+    def cold_start() -> int:
+        adb("shell", "am", "force-stop", PACKAGE)
+        result = adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+        return int(re.search(r"TotalTime: (\d+)", result).group(1))
+
+    first = [cold_start() for _ in range(4)][1:]
+    adb("shell", "cmd", "package", "compile", "-m", "speed-profile", "-f", PACKAGE)
+    compiled = [cold_start() for _ in range(4)][1:]
+    print(f"Cold start: {sorted(first)[1]} ms as installed, {sorted(compiled)[1]} ms once compiled")
+
+
+def back_up_and_restore(output: Path):
+    """Through Android's own file picker, whose buttons differ between versions."""
+    tap("More options")
+    tap("Back up")
+    time.sleep(2)
+    screenshot(output, "release-backup")
+    tap("Choose a place")
+    tap(wait_for_any("SAVE", "Save"))
+    wait_for("Backup saved")
+    tap("OK")
+    tap("More options")
+    tap("Restore a backup")
+    tap("Choose a file")
+    time.sleep(5)
+    screenshot(output, "release-restore")
+    tap(f"Scanner backup {adb('shell', 'date', '+%Y-%m-%d').strip()}.zip")
+    wait_for("Backup restored")
+    wait_for("1 was here already.")
+    tap("OK")
 
 
 def main():
@@ -81,7 +116,7 @@ def main():
     adb("shell", "pm", "grant", PACKAGE, "android.permission.CAMERA")
     adb("logcat", "-c")
     try:
-        adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/.MainActivity")
+        measure_start()
         tap("Scan")
         # Automatic photos would race with the taps below.
         tap("Take photos automatically")
@@ -122,10 +157,19 @@ def main():
         wait_for_any("No text was found on this page.", "Copy text")
         screenshot(output, "release-reader")
         adb("shell", "input", "keyevent", "BACK")
-        tap("Share PDF")
-        time.sleep(5)
+        tap("Share")
+        wait_for("Share or save")
+        tap("A4")
+        time.sleep(1)
+        screenshot(output, "release-export")
+        tap("Share")
+        time.sleep(8)
         screenshot(output, "release-share")
-        if "ViewModel" in adb("logcat", "-d", "-s", "ScanViewModel:W", "DocumentViewModel:W", "CropViewModel:W", "EnhanceViewModel:W"):
+        adb("shell", "input", "keyevent", "BACK")
+        tap("Back")
+        back_up_and_restore(output)
+        if "ViewModel" in adb("logcat", "-d", "-s", "ScanViewModel:W", "DocumentViewModel:W", "CropViewModel:W", "EnhanceViewModel:W",
+                              "ExportViewModel:W", "BackupViewModel:W"):
             sys.exit("The app logged a failure")
         if "could not be read" in adb("logcat", "-d", "-s", "PageTexts:W"):
             sys.exit("The text of a page could not be read")
@@ -136,7 +180,7 @@ def main():
         raise
     finally:
         (output / "release-logcat.txt").write_text(adb("logcat", "-d", "-v", "time"))
-    print("The release build scans, crops, enhances, tags, reads and shares.")
+    print("The release build scans, crops, enhances, tags, reads, shares, backs up and restores.")
 
 
 if __name__ == "__main__":

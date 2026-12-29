@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,9 +26,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -68,10 +65,10 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.capsopasme.scanner.core.data.Deletion
-import com.capsopasme.scanner.core.data.ShareIntents
 import com.capsopasme.scanner.core.model.Folder
 import com.capsopasme.scanner.core.model.Page
 import com.capsopasme.scanner.core.ui.Highlighter
+import com.capsopasme.scanner.core.ui.LimitedTextScale
 import com.capsopasme.scanner.core.ui.R as UiR
 import com.capsopasme.scanner.core.ui.copyText
 import com.capsopasme.scanner.core.ui.drawMarks
@@ -94,13 +91,8 @@ internal fun DocumentScreen(
     val currentOnBack by rememberUpdatedState(onBack)
 
     LaunchedEffect(state.isGone) { if (state.isGone) currentOnBack() }
-    LaunchedEffect(state.export) {
-        (state.export as? ExportState.Ready)?.let {
-            context.startActivity(ShareIntents.pdf(context, it.file))
-            viewModel.onExportHandled()
-        }
-    }
     val undoable by viewModel.undoable.collectAsStateWithLifecycle()
+    var isSharing by rememberSaveable { mutableStateOf(false) }
     DocumentContent(
         state,
         undoable = undoable,
@@ -116,7 +108,7 @@ internal fun DocumentScreen(
                 }
             },
             onAddPage = onAddPage,
-            onShare = viewModel::exportPdf,
+            onShare = { isSharing = true },
             onRename = viewModel::rename,
             onMove = viewModel::move,
             onMoveToNew = viewModel::moveToNew,
@@ -131,14 +123,8 @@ internal fun DocumentScreen(
             onUndo = viewModel::undo,
         ),
     )
-    if (state.export == ExportState.Failed) {
-        AlertDialog(
-            onDismissRequest = viewModel::onExportHandled,
-            confirmButton = { TextButton(viewModel::onExportHandled) { Text(stringResource(R.string.document_ok)) } },
-            title = { Text(stringResource(R.string.document_export_failed_title)) },
-            text = { Text(stringResource(R.string.document_export_failed_text)) },
-        )
-    }
+    val document = state.document
+    if (isSharing && document != null) ExportSheet(listOf(document.id), document.pages.size, onDismiss = { isSharing = false })
 }
 
 internal class DocumentActions(
@@ -192,7 +178,7 @@ internal fun DocumentContent(state: DocumentUiState, undoable: Deletion?, action
             if (document != null) {
                 Column(Modifier.background(MaterialTheme.colorScheme.background)) {
                     if (state.query != null) FindBar(state.query, state.hits, hitPosition, actions.onCloseSearch)
-                    Actions(state.export == ExportState.Running, actions.onAddPage, actions.onShare)
+                    Actions(actions.onAddPage, actions.onShare)
                 }
             }
         },
@@ -404,7 +390,7 @@ private fun ShowAddedPages(pages: List<Page>, show: suspend (index: Int) -> Unit
 
 /** Under each page: its number, and what can be done with it. */
 @Composable
-private fun PageBar(number: Int, pageId: String, actions: DocumentActions) {
+private fun PageBar(number: Int, pageId: String, actions: DocumentActions) = LimitedTextScale {
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
             "$number",
@@ -436,34 +422,22 @@ private fun PageBar(number: Int, pageId: String, actions: DocumentActions) {
 }
 
 @Composable
-private fun Actions(isExporting: Boolean, onAddPage: () -> Unit, onShare: () -> Unit) {
+private fun Actions(onAddPage: () -> Unit, onShare: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)
-            .navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
+        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         val button = Modifier.weight(1f)
         FilledTonalButton(onAddPage, button, contentPadding = ButtonPadding) {
             ButtonLabel(UiR.drawable.ic_add_a_photo, stringResource(R.string.document_add_page))
         }
-        Button({ if (!isExporting) onShare() }, button, contentPadding = ButtonPadding) {
-            if (isExporting) {
-                CircularProgressIndicator(
-                    Modifier.size(20.dp),
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    trackColor = Color.Transparent,
-                    strokeWidth = 2.dp,
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(stringResource(R.string.document_exporting), maxLines = 1)
-            } else {
-                ButtonLabel(UiR.drawable.ic_share, stringResource(R.string.document_share))
-            }
+        Button(onShare, button, contentPadding = ButtonPadding) {
+            ButtonLabel(UiR.drawable.ic_share, stringResource(R.string.document_share))
         }
     }
 }
 
-private val ButtonPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+internal val ButtonPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
 internal val PageMargin = 24.dp
 internal val MaxPageWidth = 560.dp
 private val CurrentHit = Color(0xFFFFB36B)

@@ -1,6 +1,8 @@
 package com.capsopasme.scanner.feature.library
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -207,19 +209,20 @@ private fun LazyListScope.section(
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
             )
-            Text(
-                label.name,
-                Modifier.weight(1f).padding(horizontal = 16.dp),
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
             val count = counts[label.id] ?: 0
-            Text(
-                pluralStringResource(R.plurals.documents, count, count),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // The number of documents moves below the name when the two do not fit next to each other.
+            FlowRow(
+                Modifier.weight(1f).padding(start = 16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(label.name, Modifier.padding(end = 16.dp), style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    pluralStringResource(R.plurals.documents, count, count),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Menu(stringResource(R.string.label_more, label.name)) { close ->
                 MenuItem(R.string.rename, UiR.drawable.ic_edit) {
                     close()

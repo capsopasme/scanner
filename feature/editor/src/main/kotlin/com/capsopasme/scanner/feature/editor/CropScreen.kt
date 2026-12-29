@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +31,7 @@ import coil3.compose.AsyncImagePainter
 import coil3.compose.rememberAsyncImagePainter
 import coil3.request.ImageRequest
 import com.capsopasme.scanner.core.model.Quad
+import com.capsopasme.scanner.core.ui.FittingText
 import com.capsopasme.scanner.core.ui.LightSystemBarIcons
 import com.capsopasme.scanner.core.ui.R as UiR
 import com.capsopasme.scanner.core.ui.ScannerTheme
@@ -100,7 +100,7 @@ internal fun CropContent(
                 Modifier.weight(1f).padding(start = 8.dp),
                 enabled = isReady,
                 contentPadding = PaddingValues(vertical = 14.dp),
-            ) { Text(stringResource(R.string.editor_apply), maxLines = 1) }
+            ) { FittingText(stringResource(R.string.editor_apply)) }
         }
     }
 }

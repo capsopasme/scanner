@@ -48,6 +48,9 @@ Pages are read one at a time after they have been saved, the newest first, and a
 turned. Another filter does not move the text, so it is not read again. Nothing is read while the camera is open or
 the phone is warm, and the networks are let go when there is nothing left to do.
 
+The networks are loaded shortly after the camera opens, so that the first page does not take longer than the others,
+and let go 15 seconds after they were last needed. An export reads the pages it needs at once, even on a warm phone.
+
 This only happens while the app is running: Android offers no other way that works without further permissions. What
 is left is read when the app is opened next.
 

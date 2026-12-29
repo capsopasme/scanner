@@ -341,6 +341,7 @@ class ScanViewModelTest {
         override fun setCameraOpen(isOpen: Boolean) {
             isHeld = isOpen
         }
+        override suspend fun readNow(documentIds: Set<String>, onProgress: (done: Int, total: Int) -> Unit) = Unit
         override suspend fun keepReading() = Unit
     }
 

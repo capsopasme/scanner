@@ -13,11 +13,10 @@
   <string name="document_more">更多选项</string>
   <string name="document_page">第 %1$d 页，共 %2$d 页</string>
   <string name="document_add_page">添加页面</string>
-  <string name="document_share">分享 PDF</string>
-  <string name="document_exporting">正在生成…</string>
+  <string name="document_share">分享</string>
+  <string name="document_exporting">请稍候…</string>
   <string name="document_delete">删除</string>
   <string name="document_cancel">取消</string>
-  <string name="document_export_failed_title">PDF 未能生成</string>
   <string name="document_export_failed_text">请确认手机有剩余空间，然后重试。</string>
   <string name="document_ok">好</string>
   <string name="library_import">导入照片</string>
@@ -93,4 +92,60 @@
   <string name="find_previous">上一处</string>
   <string name="find_next">下一处</string>
   <string name="find_close">关闭查找结果</string>
+
+  <string name="export_title">分享或保存</string>
+  <string name="export_pdf">PDF</string>
+  <string name="export_jpeg">JPEG</string>
+  <string name="export_png">PNG</string>
+  <string name="export_quality">画质</string>
+  <string name="export_quality_high">高</string>
+  <string name="export_quality_medium">中</string>
+  <string name="export_quality_small">小文件</string>
+  <string name="export_quality_high_hint">保留扫描的全部细节。</string>
+  <string name="export_quality_medium_hint">适合打印。</string>
+  <string name="export_quality_small_hint">适合阅读，方便发送。</string>
+  <string name="export_paper">纸张大小</string>
+  <string name="export_paper_scanned">原始大小</string>
+  <string name="export_paper_a4">A4</string>
+  <string name="export_paper_letter">Letter</string>
+  <string name="export_text">可搜索文字</string>
+  <string name="export_text_hint">可以在 PDF 中搜索和复制文字。</string>
+  <string name="export_size">%1$s · 约 %2$s</string>
+  <string name="export_reading">正在识别文字，第 %1$d/%2$d 页…</string>
+  <string name="export_writing">正在生成第 %1$d/%2$d 页…</string>
+  <string name="export_saved">已保存</string>
+  <string name="export_saved_gallery">已保存到 Pictures/%1$s</string>
+  <string name="export_failed_title">操作未完成</string>
+
+  <string name="backup_menu">备份</string>
+  <string name="restore_menu">恢复备份</string>
+  <string name="backup_title">备份全部文档</string>
+  <string name="backup_text">将所有文档连同照片、文字、文件夹和标签存入一个文件。请把它保存在这部手机以外的地方。</string>
+  <string name="backup_not_encrypted">该文件未加密，任何拿到它的人都能查看您的文档。</string>
+  <string name="backup_size">大小约为 %1$s。</string>
+  <string name="backup_size_unknown">正在计算大小…</string>
+  <string name="backup_continue">选择位置</string>
+  <string name="backup_file_name">扫描备份 %1$s.zip</string>
+  <string name="backup_running">正在备份…</string>
+  <string name="backup_keep_open">完成之前请不要离开应用。</string>
+  <string name="backup_done">备份已保存</string>
+  <string name="backup_done_text">其中包含全部文档。</string>
+  <string name="restore_title">恢复备份</string>
+  <string name="restore_text">添加备份中有而这里没有的文档。这里已有的文档保持不变。</string>
+  <string name="restore_continue">选择文件</string>
+  <string name="restore_running">正在恢复…</string>
+  <string name="restore_done">备份已恢复</string>
+  <string name="restore_nothing_added">没有添加文档。</string>
+  <plurals name="restore_added">
+    <item quantity="other">已添加 %d 个文档。</item>
+  </plurals>
+  <plurals name="restore_already_here">
+    <item quantity="other">%d 个文档原本就在这里。</item>
+  </plurals>
+  <plurals name="restore_damaged_pages">
+    <item quantity="other">备份已损坏，缺少 %d 页。</item>
+  </plurals>
+  <string name="restore_not_a_backup">该文件不是本应用的备份。</string>
+  <string name="restore_damaged">备份已损坏，无法读取。</string>
+  <string name="restore_too_new">该备份来自更新版本的应用。请先更新应用，然后重试。</string>
 </resources>

@@ -43,11 +43,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.capsopasme.scanner.core.model.PageEdit
 import com.capsopasme.scanner.core.model.PageFilter
 import com.capsopasme.scanner.core.model.PageLook
+import com.capsopasme.scanner.core.ui.FittingText
 import com.capsopasme.scanner.core.ui.R as UiR
 import com.capsopasme.scanner.core.ui.label
 import com.capsopasme.scanner.core.vision.PreviewImage
@@ -92,13 +92,11 @@ internal fun FilterPanel(
                         )
                     }
                 }
-                Text(
+                FittingText(
                     stringResource(filter.label),
                     style = MaterialTheme.typography.labelSmall,
                     color = if (isSelected) colors.primary else colors.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -151,7 +149,7 @@ internal fun RotatePanel(tilt: Float, work: EnhanceUiState.Work, enabled: Boolea
                 CircularProgressIndicator(Modifier.size(20.dp), trackColor = Color.Transparent, strokeWidth = 2.dp)
             }
             TextButton(actions.onStraighten, enabled = enabled) {
-                Text(stringResource(R.string.enhance_tilt_auto))
+                FittingText(stringResource(R.string.enhance_tilt_auto))
             }
         }
     }
@@ -174,13 +172,11 @@ private fun ValueSlider(
     onChange: (Float) -> Unit,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
+        FittingText(
             label,
             Modifier.width(80.dp),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
         )
         val state = remember(range) { SliderState(value, trackRange = range) }
         state.value = value
@@ -195,13 +191,12 @@ private fun ValueSlider(
             // Filled from the middle, which is where nothing is changed.
             track = { SliderDefaults.CenteredTrack(it, enabled = enabled) },
         )
-        Text(
+        FittingText(
             text,
             Modifier.width(48.dp),
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.End,
-            maxLines = 1,
         )
     }
 }

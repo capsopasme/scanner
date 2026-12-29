@@ -73,6 +73,15 @@ internal interface DataModule {
     fun scanPreferences(implementation: StoredScanPreferences): ScanPreferences
 
     @Binds
+    fun exportPreferences(implementation: StoredExportPreferences): ExportPreferences
+
+    @Binds
+    fun exportStorage(implementation: AndroidExportStorage): ExportStorage
+
+    @Binds
+    fun backups(implementation: DefaultBackups): Backups
+
+    @Binds
     fun documentExporter(implementation: DefaultDocumentExporter): DocumentExporter
 
     companion object {
@@ -95,6 +104,9 @@ internal interface DataModule {
 
         @Provides
         fun pageTextDao(database: ScannerDatabase): PageTextDao = database.texts()
+
+        @Provides
+        fun backupDao(database: ScannerDatabase): BackupDao = database.backups()
 
         @Provides
         @Singleton

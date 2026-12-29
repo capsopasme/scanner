@@ -130,13 +130,12 @@ class LibraryScreenshotTest {
     private fun Document(
         document: Document,
         actions: DocumentActions = DocumentActions(),
-        isExporting: Boolean = false,
         undoable: Deletion? = null,
         texts: Map<String, PageText> = emptyMap(),
         query: String? = null,
     ) = DocumentContent(
         DocumentUiState(
-            document, folders, tags, export = if (isExporting) ExportState.Running else ExportState.Idle, texts = texts, query = query,
+            document, folders, tags, texts = texts, query = query,
             hits = findInDocument(document.pages, texts, searchWords(query.orEmpty())),
         ),
         undoable, actions,
@@ -282,17 +281,6 @@ class LibraryScreenshotTest {
     fun documentInChinese() {
         val document = document("租房合同")
         shoot("document_zh") { Document(document) }
-    }
-
-    @Test
-    fun documentWhileExporting() {
-        val document = document("Rental agreement")
-        compose.mainClock.autoAdvance = false
-        compose.setContent {
-            ScannerTheme(darkTheme = true) { Document(document, isExporting = true) }
-        }
-        compose.mainClock.advanceTimeBy(600)
-        compose.onRoot().captureRoboImage("${System.getProperty("roborazzi.output.dir")}/document_exporting_dark.png")
     }
 
     private fun sorted(): List<DocumentSummary> {

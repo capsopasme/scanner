@@ -21,9 +21,11 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -31,6 +33,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** A part of a page's text that shows why the page was found. */
@@ -61,6 +66,9 @@ interface PageTexts {
     /** Reading waits while the camera is open. The two together would make the picture stutter and the phone warm. */
     fun setCameraOpen(isOpen: Boolean)
 
+    /** Reads the pages of these documents before any others, and returns when all that can be read have been. */
+    suspend fun readNow(documentIds: Set<String>, onProgress: (done: Int, total: Int) -> Unit = { _, _ -> })
+
     /** Reads all pages that have not been read, and new ones as they come. Never returns. Call once when the app starts. */
     suspend fun keepReading()
 }
@@ -81,7 +89,7 @@ internal class PageTextEntity(
     val folded: String,
 )
 
-internal data class UnreadPage(val id: String, val revision: Int)
+internal data class UnreadPage(val id: String, @ColumnInfo(name = "document_id") val documentId: String, val revision: Int)
 
 internal class PageLines(@ColumnInfo(name = "page_id") val pageId: String, val lines: ByteArray)
 
@@ -96,7 +104,7 @@ internal interface PageTextDao {
     /** The newest first: those are the ones people look at. */
     @Query(
         """
-        SELECT p.id, p.revision FROM pages p
+        SELECT p.id, p.document_id, p.revision FROM pages p
         JOIN documents d ON d.id = p.document_id
         LEFT JOIN page_texts t ON t.page_id = p.id
         WHERE p.deleted_at IS NULL AND d.deleted_at IS NULL AND (t.revision IS NULL OR t.revision != p.revision)
@@ -211,21 +219,59 @@ internal class DefaultPageTexts @Inject constructor(
         isCameraOpen.value = isOpen
     }
 
-    override suspend fun keepReading() {
-        while (true) {
-            val page = withTimeoutOrNull(REST_AFTER_MS) { next() } ?: run {
-                recognizer.rest()
-                next()
+    override suspend fun keepReading() = coroutineScope {
+        launch {
+            isCameraOpen.collectLatest { isOpen ->
+                if (!isOpen) return@collectLatest
+                // Each new page is checked for which way up it is. Without this, the first one would take
+                // longer. The camera itself goes first.
+                delay(PREPARE_AFTER_MS)
+                recognizer.prepare()
             }
-            read(page)
+        }
+        while (true) read(nextOrRest())
+    }
+
+    private suspend fun nextOrRest(): UnreadPage {
+        while (true) {
+            withTimeoutOrNull(REST_AFTER_MS) { next() }?.let { return it }
+            if (isCameraOpen.value) {
+                awaitTurn()
+            } else {
+                recognizer.rest()
+                combine(waiting, isCameraOpen) { pages, isOpen -> isOpen || pages.isNotEmpty() }.first { it }
+            }
         }
     }
 
-    private suspend fun next(): UnreadPage = waiting.first(List<UnreadPage>::isNotEmpty).first()
+    /** Documents that someone is waiting for. */
+    private val urgent = MutableStateFlow(emptySet<String>())
+
+    override suspend fun readNow(documentIds: Set<String>, onProgress: (done: Int, total: Int) -> Unit) {
+        val unread = waiting.map { pages -> pages.count { it.documentId in documentIds } }
+        val total = unread.first()
+        if (total == 0) return
+        onProgress(0, total)
+        urgent.update { it + documentIds }
+        try {
+            unread.distinctUntilChanged().onEach { if (it < total) onProgress(total - it, total) }.first { it == 0 }
+        } finally {
+            urgent.update { it - documentIds }
+        }
+    }
+
+    private suspend fun next(): UnreadPage = waiting.first(List<UnreadPage>::isNotEmpty).let { pages ->
+        val first = urgent.value
+        pages.find { it.documentId in first } ?: pages.first()
+    }
 
     private suspend fun read(page: UnreadPage) {
         awaitTurn()
-        while (warmth.isTooWarm()) delay(COOLING_MS)
+        if (warmth.isTooWarm() && page.documentId !in urgent.value) {
+            // Unless someone starts to wait for a document, which may be another one.
+            withTimeoutOrNull(COOLING_MS) { urgent.first(Set<String>::isNotEmpty) }
+            return
+        }
         try {
             val text = recognizer.read(files.image(page.id, page.revision), betweenLines = ::awaitTurn)
             dao.save(PageTextEntity(page.id, page.revision, PageTextCodec.encode(text), FoldedText(text.text).text))
@@ -246,6 +292,7 @@ internal class DefaultPageTexts @Inject constructor(
     internal companion object {
         private const val TAG = "PageTexts"
         private const val REST_AFTER_MS = 15_000L
+        private const val PREPARE_AFTER_MS = 1_500L
         private const val COOLING_MS = 30_000L
         private const val MAX_VARIABLES = 500
         private const val BEFORE = 24

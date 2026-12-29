@@ -1,5 +1,6 @@
 package com.capsopasme.scanner
 
+import com.capsopasme.scanner.core.data.Backups
 import com.capsopasme.scanner.core.data.Deletions
 import com.capsopasme.scanner.core.data.DocumentExporter
 import com.capsopasme.scanner.core.data.DocumentRepository
@@ -19,5 +20,6 @@ interface TestAccess {
     fun deletions(): Deletions
     fun texts(): PageTexts
     fun exporter(): DocumentExporter
+    fun backups(): Backups
     fun preferences(): ScanPreferences
 }

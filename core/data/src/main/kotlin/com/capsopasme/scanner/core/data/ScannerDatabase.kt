@@ -245,7 +245,7 @@ internal interface DocumentDao {
         DocumentEntity::class, PageEntity::class, FolderEntity::class, TagEntity::class, DocumentTagEntity::class,
         PageTextEntity::class,
     ],
-    version = 5,
+    version = ScannerDatabase.VERSION,
     // 2: pages.revision
     // 3: pages.filter, brightness, contrast, quarter_turns and tilt
     // 4: folders, tags, document_tags, documents.folder_id, and deleted_at of documents and pages
@@ -262,8 +262,10 @@ internal abstract class ScannerDatabase : RoomDatabase() {
     abstract fun labels(): LabelDao
     abstract fun deletions(): DeletionDao
     abstract fun texts(): PageTextDao
+    abstract fun backups(): BackupDao
 
     companion object {
         const val FILE_NAME = "scanner.db"
+        const val VERSION = 5
     }
 }
