@@ -17,6 +17,7 @@
   <string name="scan_retry">Try again</string>
   <string name="scan_auto">Auto</string>
   <string name="scan_auto_description">Take photos automatically</string>
+  <string name="scan_filter">Filter for new pages: %1$s</string>
   <string name="scan_mode_single">Single</string>
   <string name="scan_mode_batch">Batch</string>
   <string name="scan_import">Import photos</string>

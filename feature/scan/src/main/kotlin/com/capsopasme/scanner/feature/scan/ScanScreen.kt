@@ -49,6 +49,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -91,6 +93,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -106,10 +109,12 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
+import com.capsopasme.scanner.core.model.PageFilter
 import com.capsopasme.scanner.core.model.Quad
 import com.capsopasme.scanner.core.ui.LightSystemBarIcons
 import com.capsopasme.scanner.core.ui.R as UiR
 import com.capsopasme.scanner.core.ui.ScannerTheme
+import com.capsopasme.scanner.core.ui.label
 import java.io.File
 import kotlinx.coroutines.flow.StateFlow
 
@@ -165,6 +170,7 @@ private fun Camera(key: ScanKey, onClose: () -> Unit, onSaved: (String, String?)
                 onToggleTorch = viewModel::toggleTorch,
                 onToggleAuto = viewModel::toggleAutoCapture,
                 onSetBatch = viewModel::setBatch,
+                onSetFilter = viewModel::setFilter,
                 onCapture = viewModel::capture,
                 onImport = {
                     photoPicker.launch(
@@ -187,6 +193,7 @@ internal class ScanActions(
     val onToggleTorch: () -> Unit = {},
     val onToggleAuto: () -> Unit = {},
     val onSetBatch: (Boolean) -> Unit = {},
+    val onSetFilter: (PageFilter) -> Unit = {},
     val onCapture: () -> Unit = {},
     val onImport: () -> Unit = {},
     val onDismissProblem: () -> Unit = {},
@@ -265,8 +272,40 @@ private fun TopBar(state: ScanUiState, actions: ScanActions) {
             Icon(painterResource(UiR.drawable.ic_close), stringResource(R.string.scan_close), tint = Color.White)
         }
         Spacer(Modifier.weight(1f))
+        // A page that is taken again keeps the filter it had.
+        if (!state.isRetake) FilterMenu(state.filter, actions.onSetFilter)
         AutoToggle(state.autoCapture, actions.onToggleAuto)
         if (state.hasTorch) TorchButton(state.isTorchOn, actions.onToggleTorch)
+    }
+}
+
+/** What new pages are cleaned up with. Can be changed for each page later. */
+@Composable
+private fun FilterMenu(filter: PageFilter, onSetFilter: (PageFilter) -> Unit) {
+    var isOpen by remember { mutableStateOf(false) }
+    val name = stringResource(filter.label)
+    Box {
+        IconButton({ isOpen = true }) {
+            Icon(
+                painterResource(UiR.drawable.ic_photo_filter),
+                stringResource(R.string.scan_filter, name),
+                tint = if (filter == PageFilter.Original) Color.White else MaterialTheme.colorScheme.primary,
+            )
+        }
+        DropdownMenu(isOpen, onDismissRequest = { isOpen = false }) {
+            for (entry in PageFilter.entries) {
+                val isSelected = entry == filter
+                DropdownMenuItem(
+                    text = { Text(stringResource(entry.label)) },
+                    onClick = {
+                        isOpen = false
+                        onSetFilter(entry)
+                    },
+                    modifier = Modifier.semantics { selected = isSelected },
+                    trailingIcon = { if (isSelected) Icon(painterResource(UiR.drawable.ic_check), contentDescription = null) },
+                )
+            }
+        }
     }
 }
 

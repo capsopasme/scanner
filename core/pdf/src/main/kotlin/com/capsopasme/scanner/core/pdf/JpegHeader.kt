@@ -52,14 +52,5 @@ data class JpegHeader(val width: Int, val height: Int, val components: Int, val 
             while (marker == MARKER_PREFIX) marker = readUnsignedByte()
             return marker
         }
-
-        private fun DataInputStream.skipFully(count: Int) {
-            var left = count
-            while (left > 0) {
-                val skipped = skipBytes(left)
-                if (skipped == 0) throw EOFException()
-                left -= skipped
-            }
-        }
     }
 }

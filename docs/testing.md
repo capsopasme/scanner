@@ -3,9 +3,10 @@
 | Where | What |
 |---|---|
 | `src/test` | Logic, database, PDF output (reopened with Apache PDFBox), and screenshots of every screen |
-| `core/vision/src/sharedTest` | The whole vision pipeline on drawn photos with known outlines |
+| `core/vision/src/sharedTest` | Detection, filters and straightening on drawn photos where the right answer is known |
+| `core/vision/src/androidTest` | That previews look like the pages that are saved |
 | `core/data/src/test/.../MigrationTest` | Databases exactly as earlier versions left them, built from the recorded schemas |
-| `app/src/androidTest` | Single and batch scans, corner editing, retake, import and PDF, with an emulated camera |
+| `app/src/androidTest` | Single and batch scans, corners, filters, turns, retake, import and PDF, with an emulated camera |
 | `.github/scripts/smoke_test.py` | The same path through the shrunk release build, by tapping the screen |
 
 Screenshots are written to `build/outputs/screenshots` of each feature module and uploaded by CI.

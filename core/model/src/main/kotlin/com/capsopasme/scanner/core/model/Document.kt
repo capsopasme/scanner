@@ -23,15 +23,17 @@ data class Document(
 )
 
 /**
- * A scanned page. The camera's photo is never altered: [outline] records how it was cropped,
- * and [image] is the result, which can be made again at any time.
+ * A scanned page. The camera's photo is never altered: [edit] records what was done to it, and [image]
+ * is the result, which can be made again at any time.
  */
 data class Page(
     val id: String,
     val documentId: String,
     val original: File,
     val image: File,
-    val outline: Quad,
+    /** Black-and-white pages only: the same page with one bit per pixel, for export. */
+    val bilevel: File?,
+    val edit: PageEdit,
     val width: Int,
     val height: Int,
 )

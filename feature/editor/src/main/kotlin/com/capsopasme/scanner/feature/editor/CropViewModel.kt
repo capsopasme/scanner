@@ -43,9 +43,9 @@ internal class CropViewModel @AssistedInject constructor(
     init {
         viewModelScope.launch {
             val page = repository.page(pageId)
-            saved = page?.outline
+            saved = page?.edit?.outline
             _state.update {
-                if (page == null) it.copy(isDone = true) else it.copy(photo = page.original, outline = page.outline)
+                if (page == null) it.copy(isDone = true) else it.copy(photo = page.original, outline = page.edit.outline)
             }
         }
     }

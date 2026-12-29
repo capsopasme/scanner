@@ -24,7 +24,8 @@
   <string name="document_ok">好</string>
   <string name="library_import">导入照片</string>
   <string name="library_importing">正在导入 %1$d/%2$d…</string>
-  <string name="document_adjust">调整边角</string>
+  <string name="document_crop">裁剪</string>
+  <string name="document_enhance">增强</string>
   <string name="document_page_more">第 %1$d 页的选项</string>
   <string name="document_retake">重拍</string>
   <string name="document_delete_page">删除此页</string>

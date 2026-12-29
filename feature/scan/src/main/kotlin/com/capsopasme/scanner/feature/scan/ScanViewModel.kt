@@ -11,6 +11,7 @@ import com.capsopasme.scanner.core.data.SavedPage
 import com.capsopasme.scanner.core.data.ScanOptions
 import com.capsopasme.scanner.core.data.ScanPreferences
 import com.capsopasme.scanner.core.data.importAll
+import com.capsopasme.scanner.core.model.PageFilter
 import com.capsopasme.scanner.core.model.Quad
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -35,6 +36,8 @@ internal data class ScanUiState(
     val isTooHot: Boolean = false,
     val autoCapture: Boolean = false,
     val batch: Boolean = false,
+    /** What new pages are cleaned up with. */
+    val filter: PageFilter = PageFilter.Original,
     /** One page of a document is being taken again. */
     val isRetake: Boolean = false,
     val work: Work = Work.None,
@@ -102,6 +105,8 @@ internal class ScanViewModel @AssistedInject constructor(
      */
     private val options = MutableStateFlow<ScanOptions?>(null)
 
+    private val filter: PageFilter get() = (options.value ?: ScanOptions()).filter
+
     val surfaceRequest: StateFlow<SurfaceRequest?> get() = camera.surfaceRequest
     val outline: StateFlow<Quad?> get() = camera.outline
     val autoShutter: StateFlow<AutoShutter.State> get() = camera.autoShutter
@@ -118,6 +123,7 @@ internal class ScanViewModel @AssistedInject constructor(
             isTooHot = features?.isTooHot == true,
             autoCapture = options?.autoCapture == true,
             batch = options?.batch == true && key.replacePageId == null,
+            filter = (options ?: ScanOptions()).filter,
             isRetake = key.replacePageId != null,
             work = if (progress.isFinishing && progress.work == Work.None) Work.Saving else progress.work,
             pageCount = progress.saved + progress.pending,
@@ -169,6 +175,8 @@ internal class ScanViewModel @AssistedInject constructor(
 
     fun setBatch(batch: Boolean) = change { it.copy(batch = batch) }
 
+    fun setFilter(filter: PageFilter) = change { it.copy(filter = filter) }
+
     private fun change(change: (ScanOptions) -> ScanOptions) {
         val changed = change(options.value ?: return)
         options.value = changed
@@ -185,6 +193,7 @@ internal class ScanViewModel @AssistedInject constructor(
         // What the user saw marked at the moment of pressing, in case the photo itself is less clear.
         val marked = outline.value
         val batch = options.value?.batch == true && key.replacePageId == null
+        val chosenFilter = filter
         viewModelScope.launch {
             val photo = try {
                 camera.takePhoto()
@@ -199,16 +208,16 @@ internal class ScanViewModel @AssistedInject constructor(
             progress.update {
                 it.copy(work = if (batch) Work.None else Work.Saving, pending = it.pending + 1).finishedIfDone()
             }
-            save(photo, marked, thenFinish = !batch)
+            save(photo, marked, chosenFilter, thenFinish = !batch)
         }
     }
 
-    private suspend fun save(photo: File, marked: Quad?, thenFinish: Boolean) {
+    private suspend fun save(photo: File, marked: Quad?, filter: PageFilter, thenFinish: Boolean) {
         val saved = try {
             if (key.replacePageId != null) {
                 repository.replacePage(key.replacePageId, photo, marked)
             } else {
-                session.add(photo, marked)
+                session.add(photo, marked, filter)
             }
         } catch (e: IOException) {
             Log.w(TAG, "The page was not saved", e)
@@ -253,7 +262,7 @@ internal class ScanViewModel @AssistedInject constructor(
         camera.setDetectionPaused(true)
         viewModelScope.launch {
             try {
-                val imported = session.importAll(photos) { done ->
+                val imported = session.importAll(photos, filter) { done ->
                     progress.update { it.copy(work = Work.Importing(done, photos.size)) }
                 }
                 progress.update {

@@ -36,7 +36,7 @@ internal class DefaultDocumentExporter @Inject constructor(
             PdfWriter(target.outputStream().buffered(BUFFER)).use { pdf ->
                 for (page in document.pages) {
                     ensureActive()
-                    pdf.addJpegPage(page.image)
+                    page.bilevel?.let(pdf::addBilevelPage) ?: pdf.addJpegPage(page.image)
                 }
                 pdf.finish(document.title, ZonedDateTime.ofInstant(document.createdAt, clock.zone))
             }

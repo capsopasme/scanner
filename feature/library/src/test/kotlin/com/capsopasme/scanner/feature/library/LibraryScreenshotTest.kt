@@ -29,6 +29,7 @@ import coil3.annotation.DelicateCoilApi
 import com.capsopasme.scanner.core.model.Document
 import com.capsopasme.scanner.core.model.DocumentSummary
 import com.capsopasme.scanner.core.model.Page
+import com.capsopasme.scanner.core.model.PageEdit
 import com.capsopasme.scanner.core.model.Quad
 import com.capsopasme.scanner.core.ui.ScannerTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -167,22 +168,24 @@ class LibraryScreenshotTest {
                     isExporting = false,
                     DocumentActions(
                         onAdjustPage = { used += "adjust $it" },
+                        onEnhancePage = { used += "enhance $it" },
                         onRetakePage = { used += "retake $it" },
                         onDeletePage = { used += "delete $it" },
                     ),
                 )
             }
         }
-        compose.onAllNodesWithText("Adjust corners").onLast().performClick()
+        compose.onAllNodesWithText("Crop").onLast().performClick()
+        compose.onAllNodesWithText("Enhance").onLast().performClick()
         compose.onNodeWithContentDescription("Options for page 2").performClick()
         compose.onNodeWithText("Retake").performClick()
         compose.onNodeWithContentDescription("Options for page 2").performClick()
         compose.onNodeWithText("Delete page").performClick()
         // Nothing is deleted before the question is answered.
-        assertThat(used).hasSize(2)
+        assertThat(used).hasSize(3)
         compose.onNodeWithText("Delete page 2?").assertIsDisplayed()
         compose.onNodeWithText("Delete").performClick()
-        assertThat(used).containsExactly("adjust 2", "retake 1", "delete 1").inOrder()
+        assertThat(used).containsExactly("adjust 2", "enhance 2", "retake 1", "delete 1").inOrder()
     }
 
     @Test
@@ -209,7 +212,7 @@ class LibraryScreenshotTest {
 
     private fun document(title: String, pageCount: Int = 3): Document {
         val image = pageImage("page", 1240, 1754)
-        val pages = List(pageCount) { Page("$it", "1", image, image, Quad.Full, 1240, 1754) }
+        val pages = List(pageCount) { Page("$it", "1", image, image, bilevel = null, PageEdit(Quad.Full), 1240, 1754) }
         return Document("1", title, time, time, pages)
     }
 

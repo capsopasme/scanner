@@ -14,6 +14,7 @@ import androidx.room3.Query
 import androidx.room3.Relation
 import androidx.room3.RoomDatabase
 import androidx.room3.Transaction
+import com.capsopasme.scanner.core.model.PageEdit
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "documents")
@@ -45,8 +46,13 @@ internal data class PageEntity(
     val width: Int,
     val height: Int,
     @ColumnInfo(name = "created_at") val createdAt: Long,
-    /** Goes up each time the page is cropped again, and names the image file it was written to. */
+    /** Goes up each time the page is changed, and names the image file it was written to. */
     @ColumnInfo(defaultValue = "0") val revision: Int = 0,
+    @ColumnInfo(defaultValue = "original") val filter: String = "original",
+    @ColumnInfo(defaultValue = "0") val brightness: Int = 0,
+    @ColumnInfo(defaultValue = "0") val contrast: Int = 0,
+    @ColumnInfo(name = "quarter_turns", defaultValue = "0") val quarterTurns: Int = 0,
+    @ColumnInfo(defaultValue = "0") val tilt: Float = 0f,
 )
 
 internal data class DocumentRow(
@@ -107,12 +113,18 @@ internal interface DocumentDao {
     @Query("DELETE FROM pages WHERE id = :id")
     suspend fun deletePageRow(id: String)
 
-    /** Changes nothing and returns 0 when the page has been cropped again or deleted meanwhile. */
+    /** Changes nothing and returns 0 when the page has been changed or deleted meanwhile. */
     @Query(
-        "UPDATE pages SET outline = :outline, width = :width, height = :height, revision = revision + 1 " +
-            "WHERE id = :id AND revision = :revision",
+        """
+        UPDATE pages SET outline = :outline, filter = :filter, brightness = :brightness, contrast = :contrast,
+            quarter_turns = :quarterTurns, tilt = :tilt, width = :width, height = :height, revision = revision + 1
+        WHERE id = :id AND revision = :revision
+        """,
     )
-    suspend fun updateCrop(id: String, revision: Int, outline: String, width: Int, height: Int): Int
+    suspend fun updateEdit(
+        id: String, revision: Int, outline: String, filter: String, brightness: Int, contrast: Int,
+        quarterTurns: Int, tilt: Float, width: Int, height: Int,
+    ): Int
 
     @Query("SELECT id FROM pages")
     suspend fun pageIds(): List<String>
@@ -126,8 +138,12 @@ internal interface DocumentDao {
     }
 
     @Transaction
-    suspend fun recrop(page: PageEntity, outline: String, width: Int, height: Int, time: Long): Boolean {
-        if (updateCrop(page.id, page.revision, outline, width, height) == 0) return false
+    suspend fun change(page: PageEntity, edit: PageEdit, width: Int, height: Int, time: Long): Boolean {
+        val changed = updateEdit(
+            page.id, page.revision, edit.outline.encode(), edit.look.filter.key, edit.look.brightness,
+            edit.look.contrast, edit.quarterTurns, edit.tilt, width, height,
+        )
+        if (changed == 0) return false
         touch(page.documentId, time)
         return true
     }
@@ -152,9 +168,10 @@ internal interface DocumentDao {
 
 @Database(
     entities = [DocumentEntity::class, PageEntity::class],
-    version = 2,
+    version = 3,
     // 2: pages.revision
-    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    // 3: pages.filter, brightness, contrast, quarter_turns and tilt
+    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
 )
 internal abstract class ScannerDatabase : RoomDatabase() {
     abstract fun documents(): DocumentDao

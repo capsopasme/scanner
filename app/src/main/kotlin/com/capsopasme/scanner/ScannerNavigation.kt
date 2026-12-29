@@ -20,7 +20,8 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
 import com.capsopasme.scanner.feature.editor.CropKey
-import com.capsopasme.scanner.feature.editor.cropEntry
+import com.capsopasme.scanner.feature.editor.EnhanceKey
+import com.capsopasme.scanner.feature.editor.editorEntries
 import com.capsopasme.scanner.feature.library.DocumentKey
 import com.capsopasme.scanner.feature.library.LibraryKey
 import com.capsopasme.scanner.feature.library.libraryEntries
@@ -46,6 +47,7 @@ fun ScannerNavigation() {
                 onScan = { documentId -> backStack.open(ScanKey(documentId)) },
                 onRetake = { documentId, pageId -> backStack.open(ScanKey(documentId, replacePageId = pageId)) },
                 onAdjust = { pageId -> backStack.open(CropKey(pageId)) },
+                onEnhance = { pageId -> backStack.open(EnhanceKey(pageId)) },
                 onOpen = { documentId -> backStack.open(DocumentKey(documentId)) },
                 onBack = { backStack.pop() },
             )
@@ -53,7 +55,7 @@ fun ScannerNavigation() {
                 onClose = { backStack.pop() },
                 onSaved = { documentId, reviewPageId -> backStack.showSaved(documentId, reviewPageId) },
             )
-            cropEntry(onClose = { backStack.pop() })
+            editorEntries(onClose = { backStack.pop() })
         },
     )
 }

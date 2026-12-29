@@ -33,7 +33,7 @@ annotation class ApplicationScope
 @Retention(AnnotationRetention.BINARY)
 annotation class IoDispatcher
 
-/** Where a photo waits between the shutter and [DocumentRepository.addPage]. */
+/** Where a photo waits between the shutter and [ScanSession.add]. */
 @Qualifier
 @Retention(AnnotationRetention.BINARY)
 annotation class CaptureFolder
@@ -80,7 +80,7 @@ internal interface DataModule {
         @Provides
         @Singleton
         fun preferences(@ApplicationContext context: Context): DataStore<Preferences> = PreferenceDataStoreFactory.create(
-            // Losing two switches is nothing; refusing to start over them would be.
+            // Losing a few choices is nothing; refusing to start over them would be.
             corruptionHandler = ReplaceFileCorruptionHandler { emptyPreferences() },
             produceFile = { context.preferencesDataStoreFile("settings") },
         )

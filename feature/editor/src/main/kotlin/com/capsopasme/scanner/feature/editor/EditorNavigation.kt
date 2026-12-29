@@ -8,6 +8,11 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class CropKey(val pageId: String) : NavKey
 
-fun EntryProviderScope<NavKey>.cropEntry(onClose: () -> Unit) {
+/** Choosing a page's filter, fine-tuning it, and turning the page. */
+@Serializable
+data class EnhanceKey(val pageId: String) : NavKey
+
+fun EntryProviderScope<NavKey>.editorEntries(onClose: () -> Unit) {
     entry<CropKey> { key -> CropScreen(key.pageId, onClose) }
+    entry<EnhanceKey> { key -> EnhanceScreen(key.pageId, onClose) }
 }

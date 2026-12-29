@@ -1,5 +1,6 @@
 package com.capsopasme.scanner.core.data
 
+import com.capsopasme.scanner.core.vision.PageOutput
 import java.io.File
 import java.io.IOException
 
@@ -9,10 +10,11 @@ import java.io.IOException
  * ```
  * pages/<page id>/original.jpg   the photo as taken, never changed
  * pages/<page id>/page.jpg       the flattened page
- * pages/<page id>/page-2.jpg     the same, after being cropped again twice
+ * pages/<page id>/page-2.jpg     the same, after two changes
+ * pages/<page id>/page-2.png     black-and-white pages only: with one bit per pixel, for export
  * ```
  *
- * A page that is cropped again gets a new file. The old one stays valid until the database points to
+ * A page that is changed gets a new file. The old one stays valid until the database points to
  * the new one, and image caches can never show an outdated picture.
  *
  * [captures] is where a photo waits before it becomes a page.
@@ -20,8 +22,17 @@ import java.io.IOException
 internal class PageFiles(private val root: File, private val captures: File) {
     fun original(pageId: String) = File(folder(pageId), "original.jpg")
 
-    fun image(pageId: String, revision: Int) =
-        File(folder(pageId), if (revision == 0) "page.jpg" else "page-$revision.jpg")
+    fun image(pageId: String, revision: Int) = File(folder(pageId), "${name(revision)}.jpg")
+
+    fun bilevel(pageId: String, revision: Int) = File(folder(pageId), "${name(revision)}.png")
+
+    fun output(pageId: String, revision: Int) = PageOutput(image(pageId, revision), bilevel(pageId, revision))
+
+    /** Deletes what a page looked like before its latest change. */
+    fun deleteRevision(pageId: String, revision: Int) {
+        image(pageId, revision).delete()
+        bilevel(pageId, revision).delete()
+    }
 
     /** Moves a photo in as the original of a new page. */
     fun adopt(pageId: String, photo: File) {
@@ -48,6 +59,8 @@ internal class PageFiles(private val root: File, private val captures: File) {
             .filter { it.lastModified() < olderThan }
             .forEach(File::deleteRecursively)
     }
+
+    private fun name(revision: Int) = if (revision == 0) "page" else "page-$revision"
 
     private fun folder(pageId: String) = File(root, pageId)
 }

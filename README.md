@@ -1,7 +1,7 @@
 # Scanner 扫描
 
 A document scanner for Android that never goes online. It finds the page in the viewfinder, straightens
-it and makes a PDF, all on the phone. The only permission it has is the camera; the build fails if a
+it, removes shadows and makes a PDF, all on the phone. The only permission it has is the camera; the build fails if a
 library tries to add another.
 
 安卓文档扫描应用，所有处理都在手机上完成。唯一的权限是相机，没有联网权限。
@@ -12,7 +12,7 @@ library tries to add another.
 |---|---|---|
 | 1 | Live edge detection, shutter, light, automatic crop, document list, PDF sharing, CI | ✅ |
 | 2 | Auto-capture, batch mode, corner editing with a loupe, retake, gallery import | ✅ |
-| 3 | Filters, brightness, contrast, rotation, deskew | |
+| 3 | Five filters, brightness, contrast, rotation, automatic straightening | ✅ |
 | 4 | Page reordering, folders, tags, rename, undo | |
 | 5 | On-device OCR (PP-OCRv6 small), copy text, full-text search | |
 | 6 | Page sizes, quality, JPEG/PNG, searchable PDF, backup, performance and accessibility | |
@@ -43,16 +43,16 @@ are missing: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`
 app               navigation, manifest, signing, permission check
 core/model        plain Kotlin types
 core/data         database, page files, export
-core/vision       page detection and flattening (OpenCV)
+core/vision       page detection, flattening and filters (OpenCV)
 core/pdf          PDF writer, plain Kotlin
-core/ui           theme, icons, the page outline
+core/ui           theme, icons, names of filters, the page outline
 feature/scan      camera screen: auto-capture, batch mode, import
-feature/editor    corner editor
+feature/editor    corner editor, filters and rotation
 feature/library   document list and document screens
 build-logic       settings shared by all modules
 ```
 
 Features depend on core modules and never on each other. Every screen has one view model with one state.
 
-More: [how pages are detected](docs/detection.md), [testing](docs/testing.md),
+More: [how pages are detected](docs/detection.md), [how they are cleaned up](docs/enhancement.md), [testing](docs/testing.md),
 [third-party components](THIRD_PARTY.md).

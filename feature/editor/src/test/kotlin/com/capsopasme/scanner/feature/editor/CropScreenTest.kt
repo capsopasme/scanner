@@ -1,7 +1,6 @@
 package com.capsopasme.scanner.feature.editor
 
 import android.app.Application
-import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,21 +21,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
-import com.capsopasme.scanner.core.data.DocumentRepository
-import com.capsopasme.scanner.core.data.SavedPage
-import com.capsopasme.scanner.core.data.ScanSession
-import com.capsopasme.scanner.core.model.Document
-import com.capsopasme.scanner.core.model.DocumentSummary
 import com.capsopasme.scanner.core.model.NormPoint
-import com.capsopasme.scanner.core.model.Page
+import com.capsopasme.scanner.core.model.PageEdit
 import com.capsopasme.scanner.core.model.Quad
 import com.capsopasme.scanner.core.ui.ScannerTheme
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.google.common.truth.Truth.assertThat
 import java.io.File
 import java.io.IOException
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -160,14 +152,14 @@ class CropScreenTest {
 
     @Test
     fun theViewModelCropsOnlyWhenSomethingChanged() {
-        val repository = FakeRepository()
-        val unchanged = CropViewModel("p", repository)
+        val repository = FakeRepository(PageEdit(paper))
+        val unchanged = CropViewModel("p0", repository)
         compose.waitUntil { unchanged.state.value.photo != null }
         unchanged.apply()
         assertThat(unchanged.state.value.isDone).isTrue()
         assertThat(repository.cropped).isNull()
 
-        val changed = CropViewModel("p", repository)
+        val changed = CropViewModel("p0", repository)
         compose.waitUntil { changed.state.value.photo != null }
         changed.search()
         compose.waitUntil { changed.state.value.outline == Quad.Full }
@@ -178,8 +170,8 @@ class CropScreenTest {
 
     @Test
     fun aFailedCropKeepsTheScreenOpen() {
-        val repository = FakeRepository().apply { failure = IOException("full") }
-        val viewModel = CropViewModel("p", repository)
+        val repository = FakeRepository(PageEdit(paper)).apply { failure = IOException("full") }
+        val viewModel = CropViewModel("p0", repository)
         compose.waitUntil { viewModel.state.value.photo != null }
         viewModel.setOutline(Quad.Full)
         viewModel.apply()
@@ -187,28 +179,5 @@ class CropScreenTest {
         assertThat(viewModel.state.value.isDone).isFalse()
         assertThat(viewModel.state.value.work).isEqualTo(CropUiState.Work.None)
         assertThat(viewModel.state.value.outline).isEqualTo(Quad.Full)
-    }
-
-    private inner class FakeRepository : DocumentRepository {
-        var failure: IOException? = null
-        var cropped: Quad? = null
-        override suspend fun page(pageId: String) = Page("p", "d", File("photo.jpg"), File("page.jpg"), paper, 210, 297)
-        override suspend fun findOutline(pageId: String): Quad? = Quad.Full
-        override suspend fun setOutline(pageId: String, outline: Quad) {
-            failure?.let { throw it }
-            cropped = outline
-        }
-
-        override val documents: Flow<List<DocumentSummary>> = emptyFlow()
-        override fun document(id: String): Flow<Document?> = emptyFlow()
-        override fun startSession(documentId: String?): ScanSession = object : ScanSession {
-            override suspend fun add(photo: File, liveOutline: Quad?): SavedPage = throw IOException()
-            override suspend fun import(photo: Uri): SavedPage = throw IOException()
-        }
-
-        override suspend fun replacePage(pageId: String, photo: File, liveOutline: Quad?): SavedPage = throw IOException()
-        override suspend fun deletePage(pageId: String) = Unit
-        override suspend fun delete(documentId: String) = Unit
-        override suspend fun cleanUp() = Unit
     }
 }

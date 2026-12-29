@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="filter_original">原图</string>
+  <string name="filter_magic">智能增强</string>
+  <string name="filter_no_shadow">去阴影</string>
+  <string name="filter_grayscale">灰度</string>
+  <string name="filter_black_white">黑白</string>
+</resources>

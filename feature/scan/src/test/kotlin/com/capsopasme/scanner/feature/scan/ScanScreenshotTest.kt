@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.capsopasme.scanner.core.model.NormPoint
+import com.capsopasme.scanner.core.model.PageFilter
 import com.capsopasme.scanner.core.model.Quad
 import com.capsopasme.scanner.core.ui.ScannerTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -70,6 +71,17 @@ class ScanScreenshotTest {
             close()
         }
         drawPath(sheet, Color(0xFFF1EFEA))
+    }
+
+    @Test
+    fun theFilterForNewPagesIsChosenFromAMenu() {
+        val chosen = mutableListOf<PageFilter>()
+        shoot("scan_filter", ready.copy(filter = PageFilter.Magic), page, actions = ScanActions(onSetFilter = { chosen += it }))
+        compose.onNodeWithContentDescription("Filter for new pages: Magic color").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("No shadows").assertIsDisplayed()
+        compose.onNodeWithText("B&W").performClick()
+        assertThat(chosen).containsExactly(PageFilter.BlackWhite)
     }
 
     @Test

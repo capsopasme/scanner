@@ -1,6 +1,7 @@
 package com.capsopasme.scanner.core.vision
 
 import com.capsopasme.scanner.core.model.NormPoint
+import com.capsopasme.scanner.core.model.PageEdit
 import com.capsopasme.scanner.core.model.Quad
 import com.google.common.truth.Truth.assertThat
 import java.io.File
@@ -36,11 +37,15 @@ class DetectionPipelineTest {
         if (::folder.isInitialized) folder.deleteRecursively()
     }
 
+    private fun processor() = DefaultPageProcessor(model, PhotoOpener(Dispatchers.Default))
+
+    private fun output(name: String = "page") = PageOutput(File(folder, "$name.jpg"), File(folder, "$name.png"))
+
     private fun process(photo: Mat, fallback: Quad? = null): Pair<ProcessedPage, File> = runBlocking {
         val file = File(folder, "photo.jpg")
         Imgcodecs.imwrite(file.path, photo)
-        val output = File(folder, "page.jpg")
-        DefaultPageProcessor(model, Dispatchers.Default).process(file, output, fallback) to output
+        val output = output()
+        processor().process(file, output, fallback) to output.image
     }
 
     @Test
@@ -50,8 +55,8 @@ class DetectionPipelineTest {
             val (page, _) = process(shot.image)
             assertThat(page.outlineFound).isTrue()
             for (i in 0 until Quad.CORNER_COUNT) {
-                assertThat(page.outline[i].x * 3000).isWithin(2f).of(shot.outline[i].x * 3000)
-                assertThat(page.outline[i].y * 4000).isWithin(2f).of(shot.outline[i].y * 4000)
+                assertThat(page.page.edit.outline[i].x * 3000).isWithin(2f).of(shot.outline[i].x * 3000)
+                assertThat(page.page.edit.outline[i].y * 4000).isWithin(2f).of(shot.outline[i].y * 4000)
             }
         }
     }
@@ -60,17 +65,17 @@ class DetectionPipelineTest {
     fun aTiltedSheetComesOutWithA4Proportions() {
         val shot = Scene(3000, 4000).shoot(tiltDegrees = 32.0, turnDegrees = 0.0, distance = 1.9)
         val (page, output) = process(shot.image)
-        assertThat(page.height.toDouble() / page.width).isWithin(.005).of(Scene.A4)
+        assertThat(page.page.size.height.toDouble() / page.page.size.width).isWithin(.005).of(Scene.A4)
         val image = Imgcodecs.imread(output.path)
-        assertThat(image.cols()).isEqualTo(page.width)
-        assertThat(image.rows()).isEqualTo(page.height)
+        assertThat(image.cols()).isEqualTo(page.page.size.width)
+        assertThat(image.rows()).isEqualTo(page.page.size.height)
     }
 
     @Test
     fun theFlattenedPageIsUprightAndComplete() {
         val (page, output) = process(Scene(3000, 4000).shoot().image)
         val image = Imgcodecs.imread(output.path)
-        fun colorAt(x: Double, y: Double) = image.get((y * page.height).toInt(), (x * page.width).toInt())
+        fun colorAt(x: Double, y: Double) = image.get((y * page.page.size.height).toInt(), (x * page.page.size.width).toInt())
         // The red block near the top-left corner of the sheet, then blank paper at the other corners.
         assertThat(colorAt(220 / Scene.SHEET_WIDTH, 170 / Scene.SHEET_HEIGHT)[2]).isGreaterThan(170.0)
         assertThat(colorAt(220 / Scene.SHEET_WIDTH, 170 / Scene.SHEET_HEIGHT)[0]).isLessThan(90.0)
@@ -83,8 +88,10 @@ class DetectionPipelineTest {
     fun withoutAPageTheFallbackIsUsedAndThenTheWholePhoto() {
         val desk = Scene(1200, 1600).emptyDesk()
         val fallback = Quad(NormPoint(.1f, .1f), NormPoint(.9f, .1f), NormPoint(.9f, .9f), NormPoint(.1f, .9f))
-        assertThat(process(desk, fallback).first).isEqualTo(process(desk, fallback).first.copy(outline = fallback, outlineFound = false))
-        assertThat(process(desk).first.outline).isEqualTo(Quad.Full)
+        val (page, _) = process(desk, fallback)
+        assertThat(page.outlineFound).isFalse()
+        assertThat(page.page.edit).isEqualTo(PageEdit(fallback))
+        assertThat(process(desk).first.page.edit.outline).isEqualTo(Quad.Full)
     }
 
     @Test
@@ -92,17 +99,17 @@ class DetectionPipelineTest {
         val photo = File(folder, "photo.jpg")
         val shot = Scene(1500, 2000).shoot()
         Imgcodecs.imwrite(photo.path, shot.image)
-        val output = File(folder, "page.jpg")
-        val processor = DefaultPageProcessor(model, Dispatchers.Default)
+        val processor = processor()
 
         val (whole, sheet) = runBlocking {
-            processor.crop(photo, output, Quad.Full) to processor.crop(photo, File(folder, "sheet.jpg"), shot.outline)
+            processor.render(photo, output(), PageEdit(Quad.Full)).size to
+                processor.render(photo, output("sheet"), PageEdit(shot.outline)).size
         }
         assertThat(whole).isEqualTo(PageSize(1500, 2000))
         assertThat(sheet.height.toDouble() / sheet.width).isWithin(.005).of(Scene.A4)
         // The desk is in the first picture and not in the second.
-        assertThat(Imgcodecs.imread(output.path).get(20, 20)[0]).isLessThan(215.0)
-        assertThat(Imgcodecs.imread(File(folder, "sheet.jpg").path).get(20, 20)[0]).isGreaterThan(235.0)
+        assertThat(Imgcodecs.imread(output().image.path).get(20, 20)[0]).isLessThan(215.0)
+        assertThat(Imgcodecs.imread(output("sheet").image.path).get(20, 20)[0]).isGreaterThan(235.0)
 
         val found = runBlocking { processor.findOutline(photo) }
         assertThat(found!!.maxCornerDistance(shot.outline)).isLessThan(.003f)
@@ -114,20 +121,15 @@ class DetectionPipelineTest {
         val huge = Mat(8000, 6000, CvType.CV_8UC3, Scalar(200.0, 200.0, 200.0))
         Imgcodecs.imwrite(photo.path, huge)
         huge.release()
-        val size = runBlocking {
-            DefaultPageProcessor(model, Dispatchers.Default).crop(photo, File(folder, "page.jpg"), Quad.Full)
-        }
-        assertThat(size).isEqualTo(PageSize(3000, 4000))
+        val page = runBlocking { processor().render(photo, output(), PageEdit(Quad.Full)) }
+        assertThat(page.size).isEqualTo(PageSize(3000, 4000))
     }
 
     @Test
     fun anUnreadablePhotoIsReportedAndLeavesNothingBehind() {
         val photo = File(folder, "broken.jpg").apply { writeText("not a photo") }
-        val output = File(folder, "page.jpg")
-        assertThrows(IOException::class.java) {
-            runBlocking { DefaultPageProcessor(model, Dispatchers.Default).process(photo, output) }
-        }
-        assertThat(output.exists()).isFalse()
+        assertThrows(IOException::class.java) { runBlocking { processor().process(photo, output()) } }
+        assertThat(folder.list()).asList().containsExactly("broken.jpg")
     }
 
     @Test

@@ -26,7 +26,8 @@
   <string name="document_ok">OK</string>
   <string name="library_import">Import photos</string>
   <string name="library_importing">Importing %1$d of %2$d…</string>
-  <string name="document_adjust">Adjust corners</string>
+  <string name="document_crop">Crop</string>
+  <string name="document_enhance">Enhance</string>
   <string name="document_page_more">Options for page %1$d</string>
   <string name="document_retake">Retake</string>
   <string name="document_delete_page">Delete page</string>

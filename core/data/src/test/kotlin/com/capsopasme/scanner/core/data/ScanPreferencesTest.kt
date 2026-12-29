@@ -3,6 +3,7 @@ package com.capsopasme.scanner.core.data
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
+import com.capsopasme.scanner.core.model.PageFilter
 import com.google.common.truth.Truth.assertThat
 import java.io.File
 import java.io.IOException
@@ -36,9 +37,9 @@ class ScanPreferencesTest {
             val store = PreferenceDataStoreFactory.create(scope = scope) { file }
             return block(StoredScanPreferences(store, scope)).also { scope.coroutineContext.job.cancelAndJoin() }
         }
-        assertThat(session { it.options.first() }).isEqualTo(ScanOptions(autoCapture = true, batch = false))
-        session { it.update { options -> options.copy(autoCapture = false, batch = true) } }
-        assertThat(session { it.options.first() }).isEqualTo(ScanOptions(autoCapture = false, batch = true))
+        assertThat(session { it.options.first() }).isEqualTo(ScanOptions(autoCapture = true, batch = false, filter = PageFilter.Magic))
+        session { it.update { options -> options.copy(autoCapture = false, batch = true, filter = PageFilter.BlackWhite) } }
+        assertThat(session { it.options.first() }).isEqualTo(ScanOptions(autoCapture = false, batch = true, filter = PageFilter.BlackWhite))
     }
 
     @Test

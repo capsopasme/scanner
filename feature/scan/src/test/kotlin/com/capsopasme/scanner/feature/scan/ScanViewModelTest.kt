@@ -12,6 +12,9 @@ import com.capsopasme.scanner.core.data.ScanSession
 import com.capsopasme.scanner.core.model.Document
 import com.capsopasme.scanner.core.model.DocumentSummary
 import com.capsopasme.scanner.core.model.Page
+import com.capsopasme.scanner.core.model.PageEdit
+import com.capsopasme.scanner.core.model.PageFilter
+import com.capsopasme.scanner.core.model.PageLook
 import com.capsopasme.scanner.core.model.Quad
 import com.google.common.truth.Truth.assertThat
 import java.io.File
@@ -148,6 +151,22 @@ class ScanViewModelTest {
         viewModel.toggleAutoCapture()
         camera.autoShutter.value = still
         assertThat(camera.photos).isEqualTo(0)
+    }
+
+    @Test
+    fun `pages get the filter that was chosen when they were taken`() = runTest {
+        val viewModel = viewModel(batch = true)
+        assertThat(viewModel.now.filter).isEqualTo(PageFilter.Magic)
+        viewModel.capture()
+        camera.gate = CompletableDeferred()
+        viewModel.capture()
+        viewModel.setFilter(PageFilter.BlackWhite)
+        camera.gate!!.complete(Unit)
+        viewModel.capture()
+        viewModel.import(listOf(Uri.parse("content://photos/1")))
+        assertThat(repository.filters)
+            .containsExactly(PageFilter.Magic, PageFilter.Magic, PageFilter.BlackWhite, PageFilter.BlackWhite).inOrder()
+        assertThat(preferences.options.value.filter).isEqualTo(PageFilter.BlackWhite)
     }
 
     @Test
@@ -311,6 +330,7 @@ class ScanViewModelTest {
         var target: String? = null
         var replaced: String? = null
         val outlines = mutableListOf<Quad?>()
+        val filters = mutableListOf<PageFilter>()
         private var pages = 0
 
         private suspend fun save(documentId: String): SavedPage {
@@ -323,13 +343,15 @@ class ScanViewModelTest {
         override fun startSession(documentId: String?): ScanSession {
             target = documentId
             return object : ScanSession {
-                override suspend fun add(photo: File, liveOutline: Quad?): SavedPage {
+                override suspend fun add(photo: File, liveOutline: Quad?, filter: PageFilter): SavedPage {
                     outlines += liveOutline
+                    filters += filter
                     return save(documentId ?: "new")
                 }
 
-                override suspend fun import(photo: Uri): SavedPage {
+                override suspend fun import(photo: Uri, filter: PageFilter): SavedPage {
                     if (photo.host == "broken") throw IOException("unreadable")
+                    filters += filter
                     return save(documentId ?: "new")
                 }
             }
@@ -344,6 +366,8 @@ class ScanViewModelTest {
         override fun document(id: String): Flow<Document?> = emptyFlow()
         override suspend fun page(pageId: String): Page? = null
         override suspend fun setOutline(pageId: String, outline: Quad) = Unit
+        override suspend fun setEdit(pageId: String, edit: PageEdit) = Unit
+        override suspend fun setLook(documentId: String, look: PageLook, onProgress: (Int, Int) -> Unit) = Unit
         override suspend fun findOutline(pageId: String): Quad? = null
         override suspend fun deletePage(pageId: String) = Unit
         override suspend fun delete(documentId: String) = Unit

@@ -1,12 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
   <string name="crop_title">Adjust corners</string>
-  <string name="crop_cancel">Cancel</string>
   <string name="crop_search">Find edges</string>
   <string name="crop_whole">Whole photo</string>
-  <string name="crop_apply">Apply</string>
   <string name="crop_nothing_found">No page edges were found in this photo. Drag the corners into place.</string>
-  <string name="crop_not_saved">The page couldn\'t be saved. Check that the phone has free space, then try again.</string>
   <string name="crop_top_left">Top left corner</string>
   <string name="crop_top_right">Top right corner</string>
   <string name="crop_bottom_right">Bottom right corner</string>
@@ -15,4 +12,31 @@
   <string name="crop_move_right">Move right</string>
   <string name="crop_move_up">Move up</string>
   <string name="crop_move_down">Move down</string>
+
+  <string name="editor_cancel">Cancel</string>
+  <string name="editor_apply">Apply</string>
+  <string name="editor_not_saved">The page couldn\'t be saved. Check that the phone has free space, then try again.</string>
+  <string name="enhance_title">Enhance</string>
+  <string name="enhance_preview">Preview of the page</string>
+  <string name="enhance_filter">Filter</string>
+  <string name="enhance_adjust">Adjust</string>
+  <string name="enhance_rotate">Rotate</string>
+  <string name="enhance_brightness">Brightness</string>
+  <string name="enhance_contrast">Contrast</string>
+  <string name="enhance_reset">Reset</string>
+  <string name="enhance_bw_hint">Lighter drops faint marks, darker keeps more of them.</string>
+  <string name="enhance_turn_left">Turn left</string>
+  <string name="enhance_turn_right">Turn right</string>
+  <string name="enhance_tilt">Straighten</string>
+  <string name="enhance_tilt_value">%1$.1f°</string>
+  <string name="enhance_tilt_auto">Auto-straighten</string>
+  <plurals name="enhance_all_pages">
+    <item quantity="one">Apply to %1$d page</item>
+    <item quantity="other">Apply to all %1$d pages</item>
+  </plurals>
+  <string name="enhance_this_page">Only this page is turned.</string>
+  <string name="enhance_compare">Hold the page to see the original</string>
+  <string name="enhance_saving">%1$d of %2$d</string>
+  <string name="enhance_no_lines">No clear lines of text were found. Use the slider instead.</string>
+  <string name="enhance_not_loaded">This page\'s photo couldn\'t be read.</string>
 </resources>

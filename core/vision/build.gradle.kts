@@ -20,6 +20,7 @@ android {
 dependencies {
     api(projects.core.model)
     implementation(libs.opencv)
+    implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.exifinterface)
     implementation(libs.kotlinx.coroutines.android)
 

@@ -8,10 +8,15 @@ import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.test.core.app.ApplicationProvider
 import app.cash.turbine.test
 import com.capsopasme.scanner.core.model.NormPoint
+import com.capsopasme.scanner.core.model.PageEdit
+import com.capsopasme.scanner.core.model.PageFilter
+import com.capsopasme.scanner.core.model.PageLook
 import com.capsopasme.scanner.core.model.Quad
+import com.capsopasme.scanner.core.vision.PageOutput
 import com.capsopasme.scanner.core.vision.PageProcessor
 import com.capsopasme.scanner.core.vision.PageSize
 import com.capsopasme.scanner.core.vision.ProcessedPage
+import com.capsopasme.scanner.core.vision.RenderedPage
 import com.google.common.truth.Truth.assertThat
 import java.io.File
 import java.io.IOException
@@ -19,6 +24,8 @@ import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
+import java.util.Base64
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -80,17 +87,18 @@ class DocumentRepositoryTest {
     private fun photo(content: String = "photo") =
         File(folder.root, "capture-${System.nanoTime()}.jpg").apply { writeText(content) }
 
-    private suspend fun scan(documentId: String? = null, outline: Quad? = null): SavedPage =
-        repository.startSession(documentId).add(photo(), outline)
+    private suspend fun scan(
+        documentId: String? = null, outline: Quad? = null, filter: PageFilter = PageFilter.Original,
+    ): SavedPage = repository.startSession(documentId).add(photo(), outline, filter)
 
     private suspend fun pagesOf(documentId: String) = repository.document(documentId).first()!!.pages
 
     @Test
     fun `the first photo creates a document and later ones extend it`() = runBlocking {
         val session = repository.startSession(null)
-        val id = session.add(photo(), null).documentId
+        val id = session.add(photo(), null, PageFilter.Original).documentId
         clock.advance()
-        assertThat(session.add(photo(), null).documentId).isEqualTo(id)
+        assertThat(session.add(photo(), null, PageFilter.Original).documentId).isEqualTo(id)
         assertThat(scan(documentId = id).documentId).isEqualTo(id)
 
         val document = checkNotNull(repository.document(id).first())
@@ -105,7 +113,7 @@ class DocumentRepositoryTest {
         val session = repository.startSession(null)
         processor.delayMs = 15
         val saved = (1..8).map { n ->
-            async(start = CoroutineStart.UNDISPATCHED) { session.add(photo("$n"), null) }
+            async(start = CoroutineStart.UNDISPATCHED) { session.add(photo("$n"), null, PageFilter.Original) }
         }.awaitAll()
         assertThat(saved.map { it.documentId }.toSet()).hasSize(1)
         assertThat(pagesOf(saved[0].documentId).map { it.original.readText() }).isEqualTo((1..8).map { "$it" })
@@ -114,9 +122,9 @@ class DocumentRepositoryTest {
     @Test
     fun `one bad photo does not stop the others`() = runBlocking {
         val session = repository.startSession(null)
-        val first = session.import(Uri.parse("content://photos/1"))
-        assertThrows(IOException::class.java) { runBlocking { session.import(Uri.parse("content://photos/broken")) } }
-        session.import(Uri.parse("content://photos/2"))
+        val first = session.import(Uri.parse("content://photos/1"), PageFilter.Magic)
+        assertThrows(IOException::class.java) { runBlocking { session.import(Uri.parse("content://photos/broken"), PageFilter.Magic) } }
+        session.import(Uri.parse("content://photos/2"), PageFilter.Magic)
         assertThat(pagesOf(first.documentId).map { it.original.readText() }).containsExactly("imported 1", "imported 2").inOrder()
     }
 
@@ -141,7 +149,7 @@ class DocumentRepositoryTest {
     @Test
     fun `a page keeps its outline, and only a page found nowhere needs review`() = runBlocking {
         val marked = scan(outline = outline)
-        assertThat(pagesOf(marked.documentId).single().outline).isEqualTo(outline)
+        assertThat(pagesOf(marked.documentId).single().edit.outline).isEqualTo(outline)
         assertThat(marked.needsReview).isFalse()
         processor.finds = null
         assertThat(scan().needsReview).isTrue()
@@ -153,9 +161,10 @@ class DocumentRepositoryTest {
         val page = scan()
         clock.advance()
         repository.setOutline(page.pageId, outline)
+        repository.setOutline(page.pageId, outline.copy(topLeft = NormPoint(.2f, .2f)))
         repository.setOutline(page.pageId, outline)
         val changed = repository.page(page.pageId)!!
-        assertThat(changed.outline).isEqualTo(outline)
+        assertThat(changed.edit.outline).isEqualTo(outline)
         assertThat(changed.width).isEqualTo(500)
         assertThat(changed.image).isNotEqualTo(page.image)
         assertThat(changed.image.parentFile!!.list()).asList().containsExactly("original.jpg", changed.image.name)
@@ -173,14 +182,103 @@ class DocumentRepositoryTest {
     }
 
     @Test
+    fun `a new page has the filter it was scanned with, and a retaken one keeps it`() = runBlocking {
+        val page = scan(filter = PageFilter.Magic)
+        assertThat(repository.page(page.pageId)!!.edit.look).isEqualTo(PageLook(PageFilter.Magic))
+        repository.setEdit(page.pageId, PageEdit(Quad.Full, look = PageLook(PageFilter.Grayscale, 20, 30)))
+        val retaken = repository.replacePage(page.pageId, photo(), null)
+        // The fine-tuning was made for the old photo.
+        assertThat(repository.page(retaken.pageId)!!.edit.look).isEqualTo(PageLook(PageFilter.Grayscale))
+    }
+
+    @Test
+    fun `everything about a page is remembered`() = runBlocking {
+        val page = scan()
+        val edit = PageEdit(outline, quarterTurns = 3, tilt = -2.35f, look = PageLook(PageFilter.NoShadow, -15, 40))
+        repository.setEdit(page.pageId, edit)
+        assertThat(repository.page(page.pageId)!!.edit).isEqualTo(edit)
+        assertThat(processor.rendered).containsExactly(edit to false)
+        // Asking for the same again does no work.
+        repository.setEdit(page.pageId, edit)
+        assertThat(processor.rendered).hasSize(1)
+    }
+
+    @Test
+    fun `new corners keep the look and the turns, and straighten the page anew`() = runBlocking {
+        val page = scan()
+        val before = PageEdit(Quad.Full, quarterTurns = 1, tilt = 4f, look = PageLook(PageFilter.Magic, 10))
+        repository.setEdit(page.pageId, before)
+        processor.findsTilt = -1.5f
+        repository.setOutline(page.pageId, outline)
+        assertThat(processor.rendered.last()).isEqualTo(before.copy(outline = outline) to true)
+        assertThat(repository.page(page.pageId)!!.edit).isEqualTo(before.copy(outline = outline, tilt = -1.5f))
+    }
+
+    @Test
+    fun `one look for all pages leaves their corners and turns alone`() = runBlocking {
+        val session = repository.startSession(null)
+        val pages = List(3) { session.add(photo("$it"), null, PageFilter.Original) }
+        val turned = PageEdit(outline, quarterTurns = 2, tilt = 1f)
+        repository.setEdit(pages[1].pageId, turned)
+        val look = PageLook(PageFilter.BlackWhite, brightness = 5)
+        val progress = mutableListOf<Pair<Int, Int>>()
+        repository.setLook(pages[0].documentId, look) { done, total -> progress += done to total }
+        assertThat(pagesOf(pages[0].documentId).map { it.edit })
+            .containsExactly(PageEdit(Quad.Full, look = look), turned.copy(look = look), PageEdit(Quad.Full, look = look)).inOrder()
+        assertThat(progress).containsExactly(0 to 3, 1 to 3, 2 to 3, 3 to 3).inOrder()
+    }
+
+    @Test
+    fun `pages deleted while a document gets a new look are skipped`() = runBlocking {
+        val session = repository.startSession(null)
+        val pages = List(3) { session.add(photo("$it"), null, PageFilter.Original) }
+        repository.setLook(pages[0].documentId, PageLook(PageFilter.Magic)) { done, _ ->
+            if (done == 0) runBlocking { repository.deletePage(pages[1].pageId) }
+        }
+        assertThat(pagesOf(pages[0].documentId).map { it.edit.look.filter }).containsExactly(PageFilter.Magic, PageFilter.Magic)
+
+        processor.beforeRender = { repository.deletePage(pages[2].pageId) }
+        assertThrows(IOException::class.java) {
+            runBlocking { repository.setEdit(pages[2].pageId, PageEdit(outline)) }
+        }
+        assertThat(File(folder.root, "pages").list()).hasLength(1)
+    }
+
+    @Test
+    fun `changes made at the same time take turns`() = runBlocking {
+        val page = scan()
+        processor.beforeRender = { delay(5) }
+        (1..6).map { n ->
+            async(Dispatchers.Default) { repository.setEdit(page.pageId, PageEdit(outline, look = PageLook(brightness = n))) }
+        }.awaitAll()
+        val result = repository.page(page.pageId)!!
+        // The file belongs to the settings that are stored with it.
+        assertThat(result.image.readText()).isEqualTo("rendered ${result.edit.look.brightness}")
+        assertThat(result.image.parentFile!!.list()).hasLength(2)
+    }
+
+    @Test
+    fun `black-and-white pages have a second file, which goes when the filter does`() = runBlocking {
+        val page = scan()
+        assertThat(repository.page(page.pageId)!!.bilevel).isNull()
+        repository.setEdit(page.pageId, PageEdit(Quad.Full, look = PageLook(PageFilter.BlackWhite)))
+        val bilevel = repository.page(page.pageId)!!.bilevel!!
+        assertThat(bilevel.exists()).isTrue()
+        repository.setEdit(page.pageId, PageEdit(Quad.Full, look = PageLook(PageFilter.Magic)))
+        assertThat(repository.page(page.pageId)!!.bilevel).isNull()
+        assertThat(bilevel.exists()).isFalse()
+        assertThat(bilevel.parentFile!!.list()).hasLength(2)
+    }
+
+    @Test
     fun `a retaken page keeps its place`() = runBlocking {
         val session = repository.startSession(null)
-        val pages = listOf("1", "2", "3").map { session.add(photo(it), null) }
+        val pages = listOf("1", "2", "3").map { session.add(photo(it), null, PageFilter.Original) }
         val retaken = repository.replacePage(pages[1].pageId, photo("2 again"), null)
         assertThat(retaken.documentId).isEqualTo(pages[0].documentId)
         assertThat(pagesOf(retaken.documentId).map { it.original.readText() }).containsExactly("1", "2 again", "3").inOrder()
         assertThat(File(folder.root, "pages").list()).hasLength(3)
-        session.add(photo("4"), null)
+        session.add(photo("4"), null, PageFilter.Original)
         assertThat(pagesOf(retaken.documentId).last().original.readText()).isEqualTo("4")
     }
 
@@ -197,7 +295,7 @@ class DocumentRepositoryTest {
     @Test
     fun `deleting the last page deletes the document`() = runBlocking {
         val session = repository.startSession(null)
-        val (first, second) = List(2) { session.add(photo(), null) }
+        val (first, second) = List(2) { session.add(photo(), null, PageFilter.Original) }
         repository.deletePage(first.pageId)
         assertThat(pagesOf(first.documentId).single().id).isEqualTo(second.pageId)
         repository.deletePage(second.pageId)
@@ -208,8 +306,8 @@ class DocumentRepositoryTest {
     @Test
     fun `a page whose document was deleted meanwhile is reported, not lost silently or crashed on`() = runBlocking {
         val session = repository.startSession(null)
-        repository.delete(session.add(photo(), null).documentId)
-        assertThrows(IOException::class.java) { runBlocking { session.add(photo(), null) } }
+        repository.delete(session.add(photo(), null, PageFilter.Original).documentId)
+        assertThrows(IOException::class.java) { runBlocking { session.add(photo(), null, PageFilter.Original) } }
         assertThat(File(folder.root, "pages").list()).isEmpty()
     }
 
@@ -271,6 +369,16 @@ class DocumentRepositoryTest {
     }
 
     @Test
+    fun `black-and-white pages are exported with one bit per pixel`() = runBlocking {
+        processor.writeJpeg = true
+        val id = scan(filter = PageFilter.BlackWhite).documentId
+        scan(documentId = id)
+        val text = String(exporter.exportPdf(id).readBytes(), Charsets.ISO_8859_1)
+        assertThat(Regex("/BitsPerComponent 1/Filter/FlateDecode").findAll(text).count()).isEqualTo(1)
+        assertThat(Regex("/Filter/DCTDecode").findAll(text).count()).isEqualTo(1)
+    }
+
+    @Test
     fun `file names stay within what file systems allow`() {
         assertThat(DefaultDocumentExporter.fileName("扫".repeat(200)).toByteArray().size).isAtMost(200)
         assertThat(DefaultDocumentExporter.fileName(" ../?? ")).isNotEmpty()
@@ -287,27 +395,47 @@ class DocumentRepositoryTest {
         var finds: Quad? = Quad.Full
         val started = CompletableDeferred<Unit>()
 
-        override suspend fun process(photo: File, output: File, fallback: Quad?): ProcessedPage {
+        var findsTilt = 0f
+        var beforeRender: suspend () -> Unit = {}
+
+        /** What was asked for, and whether the page was to be straightened. */
+        val rendered = CopyOnWriteArrayList<Pair<PageEdit, Boolean>>()
+
+        override suspend fun process(photo: File, output: PageOutput, fallback: Quad?, look: PageLook): ProcessedPage {
             started.complete(Unit)
             gate?.await()
             delay(delayMs)
             failure?.let { throw it }
-            if (writeJpeg) {
-                val bitmap = Bitmap.createBitmap(210, 297, Bitmap.Config.ARGB_8888)
-                output.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
-            } else {
-                output.writeText("page")
-            }
-            return ProcessedPage(fallback ?: finds ?: Quad.Full, 210, 297, outlineFound = finds != null && fallback == null)
+            write(output, look, "page")
+            val edit = PageEdit(fallback ?: finds ?: Quad.Full, look = look)
+            return ProcessedPage(RenderedPage(edit, PageSize(210, 297)), outlineFound = finds != null && fallback == null)
         }
 
-        override suspend fun crop(photo: File, output: File, outline: Quad): PageSize {
+        override suspend fun render(photo: File, output: PageOutput, edit: PageEdit, straighten: Boolean): RenderedPage {
+            rendered += edit to straighten
+            beforeRender()
             failure?.let { throw it }
-            output.writeText("cropped")
-            return PageSize(500, 700)
+            if (!output.image.parentFile!!.exists()) throw IOException("no such folder")
+            write(output, edit.look, "rendered ${edit.look.brightness}")
+            return RenderedPage(if (straighten) edit.copy(tilt = findsTilt) else edit, PageSize(500, 700))
+        }
+
+        private fun write(output: PageOutput, look: PageLook, text: String) {
+            if (look.filter == PageFilter.BlackWhite) output.bilevel.writeBytes(Base64.getDecoder().decode(BILEVEL_PNG))
+            if (writeJpeg) {
+                val bitmap = Bitmap.createBitmap(210, 297, Bitmap.Config.ARGB_8888)
+                output.image.outputStream().use { bitmap.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            } else {
+                output.image.writeText(text)
+            }
         }
 
         override suspend fun findOutline(photo: File): Quad? = finds
+    }
+
+    private companion object {
+        /** 21 by 30 pixels, one bit each. */
+        const val BILEVEL_PNG = "iVBORw0KGgoAAAANSUhEUgAAABUAAAAeAQAAAADrq2j4AAAAD0lEQVR4nGP4z/CDYQAwANLFOvO2bdgRAAAAAElFTkSuQmCC"
     }
 
     private class TestClock : Clock() {

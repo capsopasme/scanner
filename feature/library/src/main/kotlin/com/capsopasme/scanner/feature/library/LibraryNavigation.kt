@@ -16,6 +16,7 @@ fun EntryProviderScope<NavKey>.libraryEntries(
     onScan: (documentId: String?) -> Unit,
     onRetake: (documentId: String, pageId: String) -> Unit,
     onAdjust: (pageId: String) -> Unit,
+    onEnhance: (pageId: String) -> Unit,
     onOpen: (documentId: String) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -26,6 +27,7 @@ fun EntryProviderScope<NavKey>.libraryEntries(
             onAddPage = { onScan(key.documentId) },
             onRetake = { pageId -> onRetake(key.documentId, pageId) },
             onAdjust = onAdjust,
+            onEnhance = onEnhance,
             onBack = onBack,
         )
     }

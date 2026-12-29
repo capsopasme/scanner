@@ -70,6 +70,7 @@ internal fun DocumentScreen(
     onAddPage: () -> Unit,
     onRetake: (pageId: String) -> Unit,
     onAdjust: (pageId: String) -> Unit,
+    onEnhance: (pageId: String) -> Unit,
     onBack: () -> Unit,
 ) {
     val viewModel = hiltViewModel<DocumentViewModel, DocumentViewModel.Factory> { it.create(documentId) }
@@ -93,6 +94,7 @@ internal fun DocumentScreen(
             onShare = viewModel::exportPdf,
             onDelete = viewModel::delete,
             onAdjustPage = onAdjust,
+            onEnhancePage = onEnhance,
             onRetakePage = onRetake,
             onDeletePage = viewModel::deletePage,
         ),
@@ -113,6 +115,7 @@ internal class DocumentActions(
     val onShare: () -> Unit = {},
     val onDelete: () -> Unit = {},
     val onAdjustPage: (pageId: String) -> Unit = {},
+    val onEnhancePage: (pageId: String) -> Unit = {},
     val onRetakePage: (pageId: String) -> Unit = {},
     val onDeletePage: (pageId: String) -> Unit = {},
 )
@@ -263,7 +266,10 @@ private fun PageBar(number: Int, pageId: String, actions: DocumentActions, onDel
             modifier = Modifier.weight(1f).padding(start = 4.dp),
         )
         TextButton({ actions.onAdjustPage(pageId) }) {
-            ButtonLabel(UiR.drawable.ic_crop, stringResource(R.string.document_adjust))
+            ButtonLabel(UiR.drawable.ic_crop, stringResource(R.string.document_crop))
+        }
+        TextButton({ actions.onEnhancePage(pageId) }) {
+            ButtonLabel(UiR.drawable.ic_auto_fix_high, stringResource(R.string.document_enhance))
         }
         Menu(stringResource(R.string.document_page_more, number)) { close ->
             MenuItem(R.string.document_retake, UiR.drawable.ic_photo_camera) {

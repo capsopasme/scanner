@@ -6,6 +6,8 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import com.capsopasme.scanner.core.model.PageFilter
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -20,6 +22,8 @@ data class ScanOptions(
     val autoCapture: Boolean = true,
     /** Keeps the camera open to scan several pages in a row. */
     val batch: Boolean = false,
+    /** What new pages are cleaned up with. */
+    val filter: PageFilter = PageFilter.Magic,
 )
 
 /** Never fails: when storage does, the defaults apply and changes last until the camera is closed. */
@@ -48,6 +52,7 @@ internal class StoredScanPreferences @Inject constructor(
                 val changed = change(read(preferences))
                 preferences[AUTO_CAPTURE] = changed.autoCapture
                 preferences[BATCH] = changed.batch
+                preferences[FILTER] = changed.filter.key
             }
         } catch (e: IOException) {
             Log.w(TAG, "The settings cannot be saved", e)
@@ -60,6 +65,7 @@ internal class StoredScanPreferences @Inject constructor(
         return ScanOptions(
             autoCapture = preferences[AUTO_CAPTURE] ?: default.autoCapture,
             batch = preferences[BATCH] ?: default.batch,
+            filter = preferences[FILTER]?.let(PageFilter::of) ?: default.filter,
         )
     }
 
@@ -67,5 +73,6 @@ internal class StoredScanPreferences @Inject constructor(
         const val TAG = "ScanPreferences"
         val AUTO_CAPTURE = booleanPreferencesKey("scan_auto_capture")
         val BATCH = booleanPreferencesKey("scan_batch")
+        val FILTER = stringPreferencesKey("scan_filter")
     }
 }

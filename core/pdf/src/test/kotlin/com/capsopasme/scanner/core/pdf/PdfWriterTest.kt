@@ -3,13 +3,20 @@ package com.capsopasme.scanner.core.pdf
 import com.google.common.truth.Truth.assertThat
 import java.awt.Color
 import java.awt.image.BufferedImage
+import java.awt.image.DataBufferByte
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.io.File
 import java.io.IOException
+import java.nio.ByteBuffer
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.zip.CRC32
+import java.util.zip.DeflaterOutputStream
 import javax.imageio.ImageIO
 import org.apache.pdfbox.Loader
 import org.apache.pdfbox.cos.COSName
+import org.apache.pdfbox.pdmodel.graphics.image.PDImageXObject
 import org.apache.pdfbox.rendering.PDFRenderer
 import org.junit.Assert.assertThrows
 import org.junit.Rule
@@ -38,6 +45,73 @@ class PdfWriterTest {
             it.finish(title, ZonedDateTime.of(2026, 12, 28, 22, 30, 5, 0, ZoneId.of("Asia/Shanghai")))
         }
         return file
+    }
+
+    /** A black disc on white, saved with one bit per pixel. */
+    private fun bilevel(name: String, width: Int, height: Int): File {
+        val image = BufferedImage(width, height, BufferedImage.TYPE_BYTE_BINARY)
+        image.createGraphics().apply {
+            color = Color.WHITE
+            fillRect(0, 0, width, height)
+            color = Color.BLACK
+            fillOval(width / 4, height / 4, width / 2, height / 2)
+            dispose()
+        }
+        return folder.newFile(name).also { file ->
+            // ImageIO stores a palette. This writes the same pixels as greyscale, in several pieces.
+            val rows = ByteArrayOutputStream()
+            val stride = (width + 7) / 8
+            val packed = (image.raster.dataBuffer as DataBufferByte).data
+            for (y in 0 until height) {
+                rows.write(0)
+                rows.write(packed, y * stride, stride)
+            }
+            val compressed = ByteArrayOutputStream().also { DeflaterOutputStream(it).use { deflater -> rows.writeTo(deflater) } }.toByteArray()
+            DataOutputStream(file.outputStream()).use { png ->
+                png.writeLong(-0x76afb1b8f2f5e5f6L)
+                fun chunk(type: String, data: ByteArray) {
+                    val body = type.toByteArray() + data
+                    png.writeInt(data.size)
+                    png.write(body)
+                    png.writeInt(CRC32().apply { update(body) }.value.toInt())
+                }
+                chunk("IHDR", ByteBuffer.allocate(13).putInt(width).putInt(height).put(byteArrayOf(1, 0, 0, 0, 0)).array())
+                chunk("pHYs", ByteArray(9))
+                compressed.toList().chunked(100).forEach { chunk("IDAT", it.toByteArray()) }
+                chunk("IEND", ByteArray(0))
+            }
+        }
+    }
+
+    @Test
+    fun `black-and-white pages keep one bit per pixel, bit for bit`() {
+        val png = bilevel("page.png", 1003, 1418)
+        val pdf = write { addBilevelPage(png) }
+        Loader.loadPDF(pdf).use { document ->
+            val page = document.getPage(0)
+            val image = page.resources.getXObject(page.resources.xObjectNames.single()) as PDImageXObject
+            assertThat(image.bitsPerComponent).isEqualTo(1)
+            val expected = ImageIO.read(png)
+            val actual = image.image
+            assertThat(actual.width).isEqualTo(1003)
+            for (y in 0 until 1418 step 3) for (x in 0 until 1003 step 3) {
+                assertThat(actual.getRGB(x, y)).isEqualTo(expected.getRGB(x, y))
+            }
+            val rendered = PDFRenderer(document).renderImage(0)
+            assertThat(Color(rendered.getRGB(rendered.width / 2, rendered.height / 2))).isEqualTo(Color.BLACK)
+            assertThat(Color(rendered.getRGB(5, 5))).isEqualTo(Color.WHITE)
+        }
+    }
+
+    @Test
+    fun `other images are refused as black-and-white pages`() {
+        val color = folder.newFile("color.png").also { ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB), "png", it) }
+        val cut = bilevel("cut.png", 64, 64).also { it.writeBytes(it.readBytes().copyOf(60)) }
+        val text = folder.newFile("text.png").apply { writeText("no picture at all") }
+        for (file in listOf(color, cut, text)) {
+            val pdf = PdfWriter(folder.newFile("${file.name}.pdf").outputStream())
+            assertThrows(IOException::class.java) { pdf.addBilevelPage(file) }
+        }
     }
 
     @Test

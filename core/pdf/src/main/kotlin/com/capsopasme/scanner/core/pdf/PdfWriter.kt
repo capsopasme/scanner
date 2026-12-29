@@ -2,6 +2,7 @@ package com.capsopasme.scanner.core.pdf
 
 import java.io.Closeable
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
@@ -12,8 +13,8 @@ import kotlin.math.min
 /**
  * Writes a PDF one page at a time, straight to [output].
  *
- * JPEG pages are copied in byte for byte, so nothing is decoded or compressed twice and memory use
- * does not grow with the number of pages. Call [finish] once, after the last page.
+ * Images are copied in as they are, so nothing is decoded or compressed twice and memory use does not
+ * grow with the number of pages. Call [finish] once, after the last page.
  */
 class PdfWriter(output: OutputStream) : Closeable {
     private val out = CountingStream(output)
@@ -41,21 +42,42 @@ class PdfWriter(output: OutputStream) : Closeable {
             3 -> "/DeviceRGB"
             else -> throw IllegalArgumentException("Unsupported JPEG with ${header.components} colour components")
         }
-        val page = size ?: PdfPageSize.forImage(header.width, header.height)
+        addPage(
+            header.width, header.height, size,
+            "/ColorSpace$colorSpace/BitsPerComponent ${header.bitsPerComponent}/Filter/DCTDecode", jpeg.length(),
+        ) { target -> jpeg.inputStream().use { it.copyTo(target) } }
+    }
 
+    /**
+     * Adds [png], which must have one bit per pixel, as a page. Compared with a JPEG, black-and-white text
+     * is sharper this way and takes a fraction of the space.
+     *
+     * @throws IOException if [png] is anything else.
+     */
+    fun addBilevelPage(png: File, size: PdfPageSize? = null) {
+        check(!finished) { "The PDF is already finished" }
+        val image = BilevelPng.read(png)
+        addPage(
+            image.width, image.height, size,
+            "/ColorSpace/DeviceGray/BitsPerComponent 1/Filter/FlateDecode" +
+                "/DecodeParms<</Predictor 15/Colors 1/BitsPerComponent 1/Columns ${image.width}>>",
+            image.dataLength, image::copyDataTo,
+        )
+    }
+
+    private fun addPage(
+        pixelWidth: Int, pixelHeight: Int, size: PdfPageSize?, format: String, length: Long, copy: (OutputStream) -> Unit,
+    ) {
+        val page = size ?: PdfPageSize.forImage(pixelWidth, pixelHeight)
         val image = reserve()
         begin(image)
-        text(
-            "<</Type/XObject/Subtype/Image/Width ${header.width}/Height ${header.height}" +
-                "/ColorSpace$colorSpace/BitsPerComponent ${header.bitsPerComponent}" +
-                "/Filter/DCTDecode/Length ${jpeg.length()}>>\nstream\n",
-        )
-        jpeg.inputStream().use { it.copyTo(out) }
+        text("<</Type/XObject/Subtype/Image/Width $pixelWidth/Height $pixelHeight$format/Length $length>>\nstream\n")
+        copy(out)
         text("\nendstream\nendobj\n")
 
-        val scale = min(page.width / header.width, page.height / header.height)
-        val width = header.width * scale
-        val height = header.height * scale
+        val scale = min(page.width / pixelWidth, page.height / pixelHeight)
+        val width = pixelWidth * scale
+        val height = pixelHeight * scale
         val drawing = "q ${num(width)} 0 0 ${num(height)} ${num((page.width - width) / 2)} " +
             "${num((page.height - height) / 2)} cm /Im0 Do Q"
         val contents = reserve()

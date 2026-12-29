@@ -23,6 +23,9 @@ internal interface VisionModule {
     fun pageProcessor(implementation: DefaultPageProcessor): PageProcessor
 
     @Binds
+    fun pagePreviews(implementation: DefaultPagePreviews): PagePreviews
+
+    @Binds
     fun liveOutlineDetector(implementation: DefaultLiveOutlineDetector): LiveOutlineDetector
 
     companion object {

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="filter_original">Original</string>
+  <string name="filter_magic">Magic color</string>
+  <string name="filter_no_shadow">No shadows</string>
+  <string name="filter_grayscale">Grayscale</string>
+  <string name="filter_black_white">B&amp;W</string>
+</resources>

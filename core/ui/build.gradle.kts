@@ -3,12 +3,8 @@ plugins {
     id("scanner.compose")
 }
 
-android {
-    // Icons are shared by the feature modules through this one.
-    resourcePrefix = "ic_"
-}
-
 dependencies {
+    implementation(projects.core.model)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)
 }

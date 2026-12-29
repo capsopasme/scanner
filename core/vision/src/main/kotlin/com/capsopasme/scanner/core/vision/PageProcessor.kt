@@ -1,48 +1,54 @@
 package com.capsopasme.scanner.core.vision
 
-import androidx.exifinterface.media.ExifInterface
+import com.capsopasme.scanner.core.model.PageEdit
+import com.capsopasme.scanner.core.model.PageLook
 import com.capsopasme.scanner.core.model.Quad
 import java.io.File
 import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CoroutineDispatcher
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
-import org.opencv.core.Core
-import org.opencv.core.CvType
 import org.opencv.core.Mat
 import org.opencv.core.MatOfInt
-import org.opencv.core.MatOfPoint2f
-import org.opencv.core.Point
 import org.opencv.core.Size
-import org.opencv.geometry.Geometry
 import org.opencv.imgcodecs.Imgcodecs
 import org.opencv.imgproc.Imgproc
 
-/** The result of turning a photo into a flat page. */
-data class ProcessedPage(val outline: Quad, val width: Int, val height: Int, val outlineFound: Boolean)
+/** The files a page is written to. */
+class PageOutput(
+    /** A JPEG, for the screen and for most exports. */
+    val image: File,
+    /** A PNG with one bit per pixel, written for black-and-white pages only. */
+    val bilevel: File,
+)
 
-/** Turns photos of pages into flat page images. */
+/** A page as it was written. [edit] has the values that were found along the way. */
+data class RenderedPage(val edit: PageEdit, val size: PageSize)
+
+/** The result of turning a new photo into a page. */
+data class ProcessedPage(val page: RenderedPage, val outlineFound: Boolean)
+
+/** Turns photos into flat, clean pages. */
 interface PageProcessor {
     /**
-     * Finds the page in [photo], flattens it and writes it to [output] as a JPEG.
+     * Finds the page in [photo], flattens and straightens it, and writes it to [output].
      *
      * When no page stands out in the photo, [fallback] is used, and the whole photo if that is null.
      *
      * @throws IOException if the photo cannot be read or the page cannot be written.
      */
-    suspend fun process(photo: File, output: File, fallback: Quad? = null): ProcessedPage
+    suspend fun process(photo: File, output: PageOutput, fallback: Quad? = null, look: PageLook = PageLook()): ProcessedPage
 
     /**
-     * Flattens [photo] along the given [outline] and writes the page to [output] as a JPEG.
+     * Makes a page from [photo] exactly as [edit] says. With [straighten], its tilt is worked out anew,
+     * which is needed when the outline has changed.
      *
      * @throws IOException if the photo cannot be read or the page cannot be written.
      */
-    suspend fun crop(photo: File, output: File, outline: Quad): PageSize
+    suspend fun render(photo: File, output: PageOutput, edit: PageEdit, straighten: Boolean = false): RenderedPage
 
     /**
      * Finds the page in [photo], or returns null when none stands out.
@@ -55,58 +61,53 @@ interface PageProcessor {
 @Singleton
 internal class DefaultPageProcessor @Inject constructor(
     private val model: CornerModel,
-    @param:VisionDispatcher private val dispatcher: CoroutineDispatcher,
+    private val photos: PhotoOpener,
 ) : PageProcessor {
     private val finder = OutlineFinder(OutlineFinder.Profile.Still)
 
-    /** A 12-megapixel photo takes 36 MB, so only one is ever open at a time. */
-    private val oneAtATime = Mutex()
-
-    override suspend fun process(photo: File, output: File, fallback: Quad?): ProcessedPage = open(photo) { opened ->
-        val found = findOutline(opened.image)
-        currentCoroutineContext().ensureActive()
-        val outline = found ?: fallback ?: Quad.Full
-        val size = cropTo(output, opened, outline)
-        ProcessedPage(outline, size.width, size.height, found != null)
-    }
-
-    override suspend fun crop(photo: File, output: File, outline: Quad): PageSize =
-        open(photo) { opened -> cropTo(output, opened, outline) }
-
-    override suspend fun findOutline(photo: File): Quad? = open(photo) { opened -> findOutline(opened.image) }
-
-    private class OpenPhoto(val image: Mat, val focalLength35mm: Double?)
-
-    private suspend fun <R> open(photo: File, block: suspend MatScope.(OpenPhoto) -> R): R = oneAtATime.withLock {
-        withContext(dispatcher) {
-            OpenCv.ensureLoaded()
-            val exif = ExifInterface(photo)
-            val pixels = exif.getAttributeInt(ExifInterface.TAG_IMAGE_WIDTH, 0).toLong() *
-                exif.getAttributeInt(ExifInterface.TAG_IMAGE_LENGTH, 0)
-            matScope {
-                // Turns the photo upright as its EXIF data says.
-                val image = own(Imgcodecs.imread(photo.path, readMode(pixels)))
-                if (image.empty()) throw IOException("Cannot read ${photo.name}")
-                block(OpenPhoto(image, exif.getAttributeDouble(ExifInterface.TAG_FOCAL_LENGTH_IN_35MM_FILM, 0.0).takeIf { it > 0 }))
-            }
+    override suspend fun process(photo: File, output: PageOutput, fallback: Quad?, look: PageLook): ProcessedPage =
+        photos.open(photo) { opened ->
+            val found = findOutline(opened.image)
+            currentCoroutineContext().ensureActive()
+            val edit = PageEdit(found ?: fallback ?: Quad.Full, look = look)
+            ProcessedPage(renderTo(output, opened, edit, straighten = true), found != null)
         }
-    }
 
-    /** A 200-megapixel photo would take 600 MB, so very large ones are shrunk while being decoded. */
-    private fun readMode(pixels: Long): Int = when {
-        pixels <= MAX_PIXELS -> Imgcodecs.IMREAD_COLOR
-        pixels <= MAX_PIXELS * 4 -> Imgcodecs.IMREAD_REDUCED_COLOR_2
-        pixels <= MAX_PIXELS * 16 -> Imgcodecs.IMREAD_REDUCED_COLOR_4
-        else -> Imgcodecs.IMREAD_REDUCED_COLOR_8
-    }
+    override suspend fun render(photo: File, output: PageOutput, edit: PageEdit, straighten: Boolean): RenderedPage =
+        photos.open(photo) { opened -> renderTo(output, opened, edit, straighten) }
 
-    private suspend fun MatScope.cropTo(output: File, photo: OpenPhoto, outline: Quad): PageSize {
-        val size = PageGeometry.size(outline, photo.image.cols(), photo.image.rows(), photo.focalLength35mm)
-        val page = own(flatten(photo.image, outline, size))
+    override suspend fun findOutline(photo: File): Quad? = photos.open(photo) { opened -> findOutline(opened.image) }
+
+    private suspend fun MatScope.renderTo(
+        output: PageOutput, photo: OpenPhoto, requested: PageEdit, straighten: Boolean,
+    ): RenderedPage {
+        val flat = PageGeometry.size(requested.outline, photo.image.cols(), photo.image.rows(), photo.focalLength35mm)
+        val edit = if (straighten) requested.copy(tilt = findTilt(photo.image, requested.outline, flat)) else requested
+        val page = own(PageWarp.flatten(photo.image, edit, flat))
         release(photo.image)
         currentCoroutineContext().ensureActive()
-        write(page, output)
-        return size
+        val enhanced = PageEnhancer.enhance(page, edit.look) { Lighting.of(page) }
+        if (enhanced.image !== page) own(enhanced.image)
+        enhanced.bilevel?.let(::own)
+        if (enhanced.image !== page) release(page)
+        currentCoroutineContext().ensureActive()
+        enhanced.bilevel?.let { write(it, output.bilevel, Imgcodecs.IMWRITE_PNG_BILEVEL, 1) }
+        write(enhanced.image, output.image, Imgcodecs.IMWRITE_JPEG_QUALITY, JPEG_QUALITY, Imgcodecs.IMWRITE_JPEG_OPTIMIZE, 1)
+        return RenderedPage(edit, PageWarp.turned(flat, edit))
+    }
+
+    /** How far to turn the page so that its text is level, or 0 when it is, or when there is any doubt. */
+    private fun findTilt(photo: Mat, outline: Quad, flat: PageSize): Float = matScope {
+        val shrink = minOf(1.0, TextSkew.LONG_SIDE / maxOf(flat.width, flat.height).toDouble())
+        val small = mat()
+        resize(photo, small, shrink)
+        val size = PageSize((flat.width * shrink).roundToInt(), (flat.height * shrink).roundToInt())
+        val estimate = TextSkew.estimate(own(PageWarp.flatten(small, PageEdit(outline), size)))
+        if (estimate == null || estimate.confidence < TextSkew.CERTAIN || abs(estimate.tilt) < TextSkew.WORTH_TURNING) {
+            0f
+        } else {
+            estimate.tilt
+        }
     }
 
     private fun findOutline(image: Mat): Quad? = matScope {
@@ -141,46 +142,16 @@ internal class DefaultPageProcessor @Inject constructor(
         Imgproc.resize(source, target, Size(), scale, scale, Imgproc.INTER_AREA)
     }
 
-    private fun flatten(image: Mat, outline: Quad, size: PageSize): Mat = matScope {
-        val width = image.cols().toDouble()
-        val height = image.rows().toDouble()
-        val from = own(MatOfPoint2f(*outline.corners.map { Point(it.x * width, it.y * height) }.toTypedArray()))
-        val right = size.width.toDouble()
-        val bottom = size.height.toDouble()
-        val to = own(MatOfPoint2f(Point(0.0, 0.0), Point(right, 0.0), Point(right, bottom), Point(0.0, bottom)))
-        val transform = own(Geometry.getPerspectiveTransform(from, to))
-        // Outlines describe the edges of pixels, while OpenCV measures from their centres.
-        val toCentre = own(shift(-0.5))
-        val fromCentre = own(shift(0.5))
-        val centred = mat()
-        val nothing = mat()
-        Core.gemm(transform, fromCentre, 1.0, nothing, 0.0, centred)
-        Core.gemm(toCentre, centred, 1.0, nothing, 0.0, transform)
-        val page = Mat()
-        Imgproc.warpPerspective(
-            image, page, transform, Size(right, bottom), Imgproc.INTER_CUBIC, Core.BORDER_REPLICATE,
-        )
-        page
-    }
-
-    private fun shift(by: Double): Mat = Mat.eye(3, 3, CvType.CV_64F).apply {
-        put(0, 2, by)
-        put(1, 2, by)
-    }
-
     /** Writes to a temporary file first, so a crash never leaves half a page behind. */
-    private fun write(page: Mat, output: File) = matScope {
-        val partial = File(output.parentFile, "${output.nameWithoutExtension}.partial.jpg")
-        val quality = own(MatOfInt(Imgcodecs.IMWRITE_JPEG_QUALITY, JPEG_QUALITY, Imgcodecs.IMWRITE_JPEG_OPTIMIZE, 1))
-        if (!Imgcodecs.imwrite(partial.path, page, quality) || !partial.renameTo(output)) {
+    private fun write(page: Mat, output: File, vararg options: Int) = matScope {
+        val partial = File(output.parentFile, "${output.nameWithoutExtension}.partial.${output.extension}")
+        if (!Imgcodecs.imwrite(partial.path, page, own(MatOfInt(*options))) || !partial.renameTo(output)) {
             partial.delete()
             throw IOException("Cannot write ${output.name}")
         }
     }
 
     private companion object {
-        /** Above what phone cameras deliver by default, 12 megapixels, with room to spare. */
-        const val MAX_PIXELS = 25_000_000L
         const val VIEWS = 4
         const val OVERVIEW_SIZE = 1024.0
         const val EDGE_SIZE = 640.0

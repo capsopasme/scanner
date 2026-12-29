@@ -28,6 +28,7 @@ import com.capsopasme.scanner.core.data.ScanOptions
 import com.capsopasme.scanner.core.data.importAll
 import com.capsopasme.scanner.core.model.NormPoint
 import com.capsopasme.scanner.core.model.Page
+import com.capsopasme.scanner.core.model.PageFilter
 import com.google.common.truth.Truth.assertThat
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
@@ -135,7 +136,7 @@ class ScanningTest {
         // Adjust the first page.
         val before = pages()
         compose.onNodeWithContentDescription("Page 1 of 3").assertIsDisplayed()
-        compose.onAllNodesWithText("Adjust corners").onFirst().performClick()
+        compose.onAllNodesWithText("Crop").onFirst().performClick()
         compose.waitUntilExactlyOneExists(hasText("Apply") and isEnabled(), CAMERA_TIMEOUT_MS)
         compose.onNodeWithText("Whole photo").performClick()
         compose.onNodeWithTag("crop").performTouchInput {
@@ -149,10 +150,33 @@ class ScanningTest {
         compose.waitUntilExactlyOneExists(hasText("Share PDF"), CAMERA_TIMEOUT_MS)
         val adjusted = pages().first()
         assertThat(adjusted.id).isEqualTo(before.first().id)
-        assertThat(adjusted.outline.bottomRight).isEqualTo(NormPoint(1f, 1f))
-        assertThat(adjusted.outline.topLeft.x).isGreaterThan(.05f)
+        assertThat(adjusted.edit.outline.bottomRight).isEqualTo(NormPoint(1f, 1f))
+        assertThat(adjusted.edit.outline.topLeft.x).isGreaterThan(.05f)
         assertThat(adjusted.image).isNotEqualTo(before.first().image)
         assertThat(adjusted.image.exists()).isTrue()
+
+        // Clean it up and turn it, and give the other pages the same filter.
+        compose.waitUntilExactlyOneExists(hasContentDescription("Page 1 of 3"), CAMERA_TIMEOUT_MS)
+        compose.onAllNodesWithText("Enhance").onFirst().performClick()
+        val apply = hasText("Apply") and isEnabled()
+        compose.waitUntilExactlyOneExists(apply, CAMERA_TIMEOUT_MS)
+        compose.onNodeWithText("B&W").performClick()
+        compose.onNodeWithText("Apply to all 3 pages").performClick()
+        compose.onNodeWithText("Rotate").performClick()
+        compose.onNodeWithContentDescription("Turn right").performClick()
+        compose.waitUntilExactlyOneExists(apply, CAMERA_TIMEOUT_MS)
+        screenshot("enhance")
+        compose.onNode(apply).performClick()
+        compose.waitUntilExactlyOneExists(hasText("Share PDF"), CAMERA_TIMEOUT_MS)
+        val enhanced = pages()
+        assertThat(enhanced.map { it.edit.look.filter }.toSet()).containsExactly(PageFilter.BlackWhite)
+        assertThat(enhanced.map { it.edit.quarterTurns }).containsExactly(1, 0, 0).inOrder()
+        assertThat(enhanced.first().width).isEqualTo(adjusted.height)
+        assertThat(enhanced.all { it.image.exists() && it.bilevel!!.exists() }).isTrue()
+        screenshot("enhanced")
+        val pdf = runBlocking { access.exporter().exportPdf(enhanced.first().documentId) }
+        assertThat(Regex("/BitsPerComponent 1/Filter/FlateDecode").findAll(String(pdf.readBytes(), Charsets.ISO_8859_1)).count()).isEqualTo(3)
+        checkPdf(pdf, pageCount = 3)
 
         // Take it again.
         compose.waitUntilExactlyOneExists(hasContentDescription("Options for page 1"), CAMERA_TIMEOUT_MS)
@@ -189,7 +213,7 @@ class ScanningTest {
         val webp = write("picture.webp", Bitmap.CompressFormat.WEBP)
         val photos = listOf(write("picture.png", Bitmap.CompressFormat.PNG), webp, turned).map(Uri::fromFile)
 
-        val result = access.repository().startSession(null).importAll(photos) {}
+        val result = access.repository().startSession(null).importAll(photos, PageFilter.Magic) {}
         folder.deleteRecursively()
         assertThat(result.failed).isEqualTo(0)
         val pages = access.repository().document(result.documentId!!).first()!!.pages
@@ -230,10 +254,10 @@ class ScanningTest {
     }
 
     /** Opens the PDF with Android's own reader, the one most viewers are built on. */
-    private fun checkPdf(file: File) {
+    private fun checkPdf(file: File, pageCount: Int = 2) {
         ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
             PdfRenderer(descriptor).use { pdf ->
-                assertThat(pdf.pageCount).isEqualTo(2)
+                assertThat(pdf.pageCount).isEqualTo(pageCount)
                 pdf.openPage(0).use { page ->
                     val picture = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
                     picture.eraseColor(Color.MAGENTA)

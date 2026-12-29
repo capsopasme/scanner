@@ -83,23 +83,31 @@ def main():
         wait_for_document()
         wait_for("Page 1 of 1")
         screenshot(output, "release-document")
-        tap("Adjust corners")
+        tap("Crop")
         wait_for("Apply")
         time.sleep(2)
         screenshot(output, "release-crop")
         tap("Whole photo")
         tap("Apply")
         wait_for("Page 1 of 1")
+        tap("Enhance")
+        wait_for("Apply")
+        tap("B&W")
+        time.sleep(2)
+        screenshot(output, "release-enhance")
+        tap("Apply")
+        wait_for("Page 1 of 1")
+        screenshot(output, "release-black-white")
         tap("Share PDF")
         time.sleep(5)
         screenshot(output, "release-share")
-        if "ViewModel" in adb("logcat", "-d", "-s", "ScanViewModel:W", "DocumentViewModel:W", "CropViewModel:W"):
+        if "ViewModel" in adb("logcat", "-d", "-s", "ScanViewModel:W", "DocumentViewModel:W", "CropViewModel:W", "EnhanceViewModel:W"):
             sys.exit("The app logged a failure")
         if "Skipped a frame" in adb("logcat", "-d", "-s", "LiveOutlineDetector:W"):
             sys.exit("Live detection failed on some frames")
     finally:
         (output / "release-logcat.txt").write_text(adb("logcat", "-d", "-v", "time"))
-    print("The release build scans, crops and shares.")
+    print("The release build scans, crops, enhances and shares.")
 
 
 if __name__ == "__main__":

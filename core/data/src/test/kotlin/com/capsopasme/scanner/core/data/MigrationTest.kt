@@ -5,6 +5,9 @@ import androidx.room3.Room
 import androidx.sqlite.driver.bundled.BundledSQLiteDriver
 import androidx.sqlite.execSQL
 import androidx.test.core.app.ApplicationProvider
+import com.capsopasme.scanner.core.model.Document
+import com.capsopasme.scanner.core.model.PageEdit
+import com.capsopasme.scanner.core.model.Quad
 import com.google.common.truth.Truth.assertThat
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -53,16 +56,37 @@ class MigrationTest {
             "INSERT INTO documents VALUES ('d', '合同', 1000, 2000)",
             "INSERT INTO pages VALUES ('p', 'd', 0, '0.1,0.1;0.9,0.1;0.9,0.9;0.1,0.9', 2100, 2970, 1000)",
         )
-        val database = Room.databaseBuilder<ScannerDatabase>(context, name)
-            .setDriver(BundledSQLiteDriver())
-            .setQueryCoroutineContext(Dispatchers.IO)
-            .build()
-        val files = PageFiles(File("pages"), File("captures"))
-        val document = database.documents().get("d")!!.toDocument(files)
-        database.close()
+        val document = open(name)
         assertThat(document.title).isEqualTo("合同")
         assertThat(document.pages.single().width).isEqualTo(2100)
         // Version 1 always wrote this file name.
         assertThat(document.pages.single().image).isEqualTo(File("pages/p/page.jpg"))
+        // It knew no filters, so nothing may look different after the update.
+        assertThat(document.pages.single().edit).isEqualTo(PageEdit(Quad.decode("0.1,0.1;0.9,0.1;0.9,0.9;0.1,0.9")))
+    }
+
+    @Test
+    fun `pages from version 2 keep their revision and get no filter`() = runBlocking {
+        val name = create(
+            2,
+            "INSERT INTO documents VALUES ('d', 'Invoice', 1000, 2000)",
+            "INSERT INTO pages VALUES ('p', 'd', 0, '0,0;1,0;1,1;0,1', 2100, 2970, 1000, 4)",
+        )
+        val page = open(name).pages.single()
+        assertThat(page.image).isEqualTo(File("pages/p/page-4.jpg"))
+        assertThat(page.edit).isEqualTo(PageEdit(Quad.Full))
+        assertThat(page.bilevel).isNull()
+    }
+
+    private suspend fun open(name: String): Document {
+        val database = Room.databaseBuilder<ScannerDatabase>(context, name)
+            .setDriver(BundledSQLiteDriver())
+            .setQueryCoroutineContext(Dispatchers.IO)
+            .build()
+        return try {
+            database.documents().get("d")!!.toDocument(PageFiles(File("pages"), File("captures")))
+        } finally {
+            database.close()
+        }
     }
 }
