@@ -38,6 +38,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -58,6 +59,7 @@ class DocumentRepositoryTest {
     private lateinit var files: PageFiles
     private lateinit var repository: DefaultDocumentRepository
     private lateinit var exporter: DefaultDocumentExporter
+    private lateinit var deletions: DefaultDeletions
     private val clock = TestClock()
     private val processor = FakeProcessor()
     private val photos = PhotoReader { uri ->
@@ -78,6 +80,8 @@ class DocumentRepositoryTest {
         repository = DefaultDocumentRepository(
             database.documents(), files, processor, photos, { "Scan ${++titles}" }, clock, scope, Dispatchers.IO,
         )
+        // Nothing can be undone here, so that what is deleted is gone. DeletionsTest is about undoing.
+        deletions = DefaultDeletions(database.deletions(), files, { 0 }, clock, scope, Dispatchers.IO)
         exporter = DefaultDocumentExporter(database.documents(), files, File(folder.root, "exports"), clock, Dispatchers.IO)
     }
 
@@ -90,6 +94,16 @@ class DocumentRepositoryTest {
     private suspend fun scan(
         documentId: String? = null, outline: Quad? = null, filter: PageFilter = PageFilter.Original,
     ): SavedPage = repository.startSession(documentId).add(photo(), outline, filter)
+
+    private suspend fun deletePage(pageId: String) {
+        deletions.deletePage(pageId)
+        withTimeout(5_000) { while (File(folder.root, "pages/$pageId").exists()) delay(5) }
+    }
+
+    private suspend fun delete(documentId: String) {
+        deletions.deleteDocuments(setOf(documentId))
+        withTimeout(5_000) { while (documentId in database.deletions().documentsDeletedBefore(Long.MAX_VALUE)) delay(5) }
+    }
 
     private suspend fun pagesOf(documentId: String) = repository.document(documentId).first()!!.pages
 
@@ -233,11 +247,11 @@ class DocumentRepositoryTest {
         val session = repository.startSession(null)
         val pages = List(3) { session.add(photo("$it"), null, PageFilter.Original) }
         repository.setLook(pages[0].documentId, PageLook(PageFilter.Magic)) { done, _ ->
-            if (done == 0) runBlocking { repository.deletePage(pages[1].pageId) }
+            if (done == 0) runBlocking { deletePage(pages[1].pageId) }
         }
         assertThat(pagesOf(pages[0].documentId).map { it.edit.look.filter }).containsExactly(PageFilter.Magic, PageFilter.Magic)
 
-        processor.beforeRender = { repository.deletePage(pages[2].pageId) }
+        processor.beforeRender = { deletePage(pages[2].pageId) }
         assertThrows(IOException::class.java) {
             runBlocking { repository.setEdit(pages[2].pageId, PageEdit(outline)) }
         }
@@ -271,6 +285,44 @@ class DocumentRepositoryTest {
     }
 
     @Test
+    fun `pages take the order they are given`() = runBlocking {
+        val session = repository.startSession(null)
+        val pages = List(4) { session.add(photo("$it"), null, PageFilter.Original) }
+        val document = pages[0].documentId
+        clock.advance()
+        repository.reorderPages(document, listOf(3, 0, 2, 1).map { pages[it].pageId })
+        assertThat(pagesOf(document).map { it.original.readText() }).containsExactly("3", "0", "2", "1").inOrder()
+        assertThat(repository.document(document).first()!!.updatedAt).isEqualTo(clock.instant())
+        assertThat(repository.documents.first().single().cover!!.parentFile!!.name).isEqualTo(pages[3].pageId)
+        // New pages still go to the end.
+        session.add(photo("new"), null, PageFilter.Original)
+        assertThat(pagesOf(document).last().original.readText()).isEqualTo("new")
+    }
+
+    @Test
+    fun `a new order leaves pages alone that it does not know`() = runBlocking {
+        val session = repository.startSession(null)
+        val pages = List(3) { session.add(photo("$it"), null, PageFilter.Original) }
+        val seen = pages.map { it.pageId }
+        // Arrives after the user has started to drag.
+        session.add(photo("late"), null, PageFilter.Original)
+        repository.reorderPages(pages[0].documentId, listOf("gone", seen[2], seen[0], seen[1], seen[2]))
+        assertThat(pagesOf(pages[0].documentId).map { it.original.readText() }).containsExactly("2", "0", "1", "late").inOrder()
+    }
+
+    @Test
+    fun `a document is renamed without moving up in the list`() = runBlocking {
+        val id = scan().documentId
+        val before = repository.document(id).first()!!
+        clock.advance()
+        repository.rename(id, "  租房合同 ")
+        repository.rename(id, "   ")
+        val after = repository.document(id).first()!!
+        assertThat(after.title).isEqualTo("租房合同")
+        assertThat(after.updatedAt).isEqualTo(before.updatedAt)
+    }
+
+    @Test
     fun `a retaken page keeps its place`() = runBlocking {
         val session = repository.startSession(null)
         val pages = listOf("1", "2", "3").map { session.add(photo(it), null, PageFilter.Original) }
@@ -296,9 +348,9 @@ class DocumentRepositoryTest {
     fun `deleting the last page deletes the document`() = runBlocking {
         val session = repository.startSession(null)
         val (first, second) = List(2) { session.add(photo(), null, PageFilter.Original) }
-        repository.deletePage(first.pageId)
+        deletePage(first.pageId)
         assertThat(pagesOf(first.documentId).single().id).isEqualTo(second.pageId)
-        repository.deletePage(second.pageId)
+        deletePage(second.pageId)
         assertThat(repository.documents.first()).isEmpty()
         assertThat(File(folder.root, "pages").list()).isEmpty()
     }
@@ -306,7 +358,7 @@ class DocumentRepositoryTest {
     @Test
     fun `a page whose document was deleted meanwhile is reported, not lost silently or crashed on`() = runBlocking {
         val session = repository.startSession(null)
-        repository.delete(session.add(photo(), null, PageFilter.Original).documentId)
+        delete(session.add(photo(), null, PageFilter.Original).documentId)
         assertThrows(IOException::class.java) { runBlocking { session.add(photo(), null, PageFilter.Original) } }
         assertThat(File(folder.root, "pages").list()).isEmpty()
     }
@@ -333,7 +385,7 @@ class DocumentRepositoryTest {
     fun `deleting a document deletes its pages and files`() = runBlocking {
         val kept = scan().documentId
         val gone = scan().documentId
-        repository.delete(gone)
+        delete(gone)
         assertThat(repository.document(gone).first()).isNull()
         assertThat(repository.documents.first().single().id).isEqualTo(kept)
         assertThat(File(folder.root, "pages").list()).hasLength(1)

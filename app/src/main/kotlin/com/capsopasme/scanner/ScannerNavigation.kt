@@ -23,6 +23,7 @@ import com.capsopasme.scanner.feature.editor.CropKey
 import com.capsopasme.scanner.feature.editor.EnhanceKey
 import com.capsopasme.scanner.feature.editor.editorEntries
 import com.capsopasme.scanner.feature.library.DocumentKey
+import com.capsopasme.scanner.feature.library.LabelsKey
 import com.capsopasme.scanner.feature.library.LibraryKey
 import com.capsopasme.scanner.feature.library.libraryEntries
 import com.capsopasme.scanner.feature.scan.ScanKey
@@ -44,11 +45,12 @@ fun ScannerNavigation() {
         predictivePopTransitionSpec = { backward },
         entryProvider = entryProvider {
             libraryEntries(
-                onScan = { documentId -> backStack.open(ScanKey(documentId)) },
+                onScan = { documentId, folderId -> backStack.open(ScanKey(documentId, folderId = folderId)) },
                 onRetake = { documentId, pageId -> backStack.open(ScanKey(documentId, replacePageId = pageId)) },
                 onAdjust = { pageId -> backStack.open(CropKey(pageId)) },
                 onEnhance = { pageId -> backStack.open(EnhanceKey(pageId)) },
                 onOpen = { documentId -> backStack.open(DocumentKey(documentId)) },
+                onManageLabels = { backStack.open(LabelsKey) },
                 onBack = { backStack.pop() },
             )
             scanEntry(

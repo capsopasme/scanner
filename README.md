@@ -13,7 +13,7 @@ library tries to add another.
 | 1 | Live edge detection, shutter, light, automatic crop, document list, PDF sharing, CI | ✅ |
 | 2 | Auto-capture, batch mode, corner editing with a loupe, retake, gallery import | ✅ |
 | 3 | Five filters, brightness, contrast, rotation, automatic straightening | ✅ |
-| 4 | Page reordering, folders, tags, rename, undo | |
+| 4 | Page reordering, folders, tags, search by name, rename, undo | ✅ |
 | 5 | On-device OCR (PP-OCRv6 small), copy text, full-text search | |
 | 6 | Page sizes, quality, JPEG/PNG, searchable PDF, backup, performance and accessibility | |
 
@@ -48,11 +48,12 @@ core/pdf          PDF writer, plain Kotlin
 core/ui           theme, icons, names of filters, the page outline
 feature/scan      camera screen: auto-capture, batch mode, import
 feature/editor    corner editor, filters and rotation
-feature/library   document list and document screens
+feature/library   document list, search, folders and tags, document and page overview
 build-logic       settings shared by all modules
 ```
 
 Features depend on core modules and never on each other. Every screen has one view model with one state.
 
-More: [how pages are detected](docs/detection.md), [how they are cleaned up](docs/enhancement.md), [testing](docs/testing.md),
+More: [how pages are detected](docs/detection.md), [how they are cleaned up](docs/enhancement.md),
+[how documents are kept](docs/documents.md), [testing](docs/testing.md),
 [third-party components](THIRD_PARTY.md).

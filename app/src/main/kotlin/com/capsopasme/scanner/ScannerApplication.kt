@@ -2,6 +2,7 @@ package com.capsopasme.scanner
 
 import android.app.Application
 import com.capsopasme.scanner.core.data.ApplicationScope
+import com.capsopasme.scanner.core.data.Deletions
 import com.capsopasme.scanner.core.data.DocumentRepository
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -14,11 +15,17 @@ class ScannerApplication : Application() {
     lateinit var repository: DocumentRepository
 
     @Inject
+    lateinit var deletions: Deletions
+
+    @Inject
     @ApplicationScope
     lateinit var scope: CoroutineScope
 
     override fun onCreate() {
         super.onCreate()
-        scope.launch { repository.cleanUp() }
+        scope.launch {
+            deletions.finishLeftovers()
+            repository.cleanUp()
+        }
     }
 }

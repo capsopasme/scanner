@@ -12,6 +12,8 @@ data class DocumentSummary(
     val pageCount: Int,
     /** The first page, or null while the document has none. */
     val cover: File?,
+    val folder: Folder? = null,
+    val tags: List<Tag> = emptyList(),
 )
 
 data class Document(
@@ -20,6 +22,8 @@ data class Document(
     val createdAt: Instant,
     val updatedAt: Instant,
     val pages: List<Page>,
+    val folder: Folder? = null,
+    val tags: List<Tag> = emptyList(),
 )
 
 /**

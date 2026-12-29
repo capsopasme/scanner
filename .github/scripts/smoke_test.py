@@ -98,6 +98,17 @@ def main():
         tap("Apply")
         wait_for("Page 1 of 1")
         screenshot(output, "release-black-white")
+        tap("More options")
+        tap("Tags")
+        tap("New tag")
+        wait_for("Name")
+        adb("shell", "input", "text", "Bills")
+        tap("Save")
+        wait_for("Bills")
+        time.sleep(1)
+        screenshot(output, "release-tags")
+        adb("shell", "input", "keyevent", "BACK")
+        wait_for("Page 1 of 1")
         tap("Share PDF")
         time.sleep(5)
         screenshot(output, "release-share")
@@ -105,9 +116,12 @@ def main():
             sys.exit("The app logged a failure")
         if "Skipped a frame" in adb("logcat", "-d", "-s", "LiveOutlineDetector:W"):
             sys.exit("Live detection failed on some frames")
+    except SystemExit:
+        screenshot(output, "release-failed")
+        raise
     finally:
         (output / "release-logcat.txt").write_text(adb("logcat", "-d", "-v", "time"))
-    print("The release build scans, crops, enhances and shares.")
+    print("The release build scans, crops, enhances, tags and shares.")
 
 
 if __name__ == "__main__":

@@ -18,8 +18,6 @@
   <string name="document_share">Share PDF</string>
   <string name="document_exporting">Making PDF…</string>
   <string name="document_delete">Delete</string>
-  <string name="document_delete_title">Delete this document?</string>
-  <string name="document_delete_text">“%1$s” and all its pages will be deleted from this phone. This can\'t be undone.</string>
   <string name="document_cancel">Cancel</string>
   <string name="document_export_failed_title">The PDF couldn\'t be made</string>
   <string name="document_export_failed_text">Check that the phone has free space, then try again.</string>
@@ -31,11 +29,62 @@
   <string name="document_page_more">Options for page %1$d</string>
   <string name="document_retake">Retake</string>
   <string name="document_delete_page">Delete page</string>
-  <string name="document_delete_page_title">Delete page %1$d?</string>
-  <string name="document_delete_page_text">The page and its photo will be deleted from this phone. This can\'t be undone.</string>
-  <string name="document_delete_last_page_text">This is the only page, so the whole document will be deleted. This can\'t be undone.</string>
   <plurals name="library_import_failed">
     <item quantity="one">%1$d photo couldn\'t be read and was left out.</item>
     <item quantity="other">%1$d photos couldn\'t be read and were left out.</item>
+  </plurals>
+
+  <string name="library_scan_to">Scan to “%1$s”</string>
+  <string name="library_search">Search titles, folders and tags</string>
+  <string name="library_search_clear">Clear search</string>
+  <string name="library_nothing_title">No matching documents</string>
+  <string name="library_nothing_text">Try fewer or shorter words, or other folders and tags.</string>
+  <string name="library_folder_empty_title">This folder is empty</string>
+  <string name="library_folder_empty_text">What you scan now goes into it. You can also hold a document to select it, then move it here.</string>
+  <string name="library_show_all">Show all documents</string>
+  <plurals name="documents">
+    <item quantity="one">%1$d document</item>
+    <item quantity="other">%1$d documents</item>
+  </plurals>
+
+  <string name="select">Select</string>
+  <string name="select_all">Select all</string>
+  <string name="selection_end">Stop selecting</string>
+  <plurals name="selected">
+    <item quantity="one">%1$d selected</item>
+    <item quantity="other">%1$d selected</item>
+  </plurals>
+
+  <string name="labels_title">Folders and tags</string>
+  <string name="folders">Folders</string>
+  <string name="folders_empty">No folders yet. A document can be in one folder.</string>
+  <string name="folder_new">New folder</string>
+  <string name="folder_none">No folder</string>
+  <string name="folder_move">Move to folder</string>
+  <string name="folder_delete_title">Delete the folder “%1$s”?</string>
+  <string name="folder_delete_text">The documents in it stay, without a folder.</string>
+  <string name="tags">Tags</string>
+  <string name="tags_empty">No tags yet. A document can have several.</string>
+  <string name="tag_new">New tag</string>
+  <string name="tag_delete_title">Delete the tag “%1$s”?</string>
+  <string name="tag_delete_text">The documents that have it stay, without the tag.</string>
+  <string name="label_more">Options for “%1$s”</string>
+  <string name="rename">Rename</string>
+  <string name="name">Name</string>
+  <string name="name_taken">This name is taken already</string>
+  <string name="save">Save</string>
+
+  <string name="overview_open">Page overview</string>
+  <string name="overview_close">Page list</string>
+  <string name="overview_hint">Hold a page and drag it to change the order.</string>
+  <string name="overview_earlier">Move earlier</string>
+  <string name="overview_later">Move later</string>
+
+  <string name="undo">Undo</string>
+  <string name="deleted_page">Deleted page %1$d</string>
+  <string name="deleted_document">Deleted “%1$s”</string>
+  <plurals name="deleted_documents">
+    <item quantity="one">Deleted %1$d document</item>
+    <item quantity="other">Deleted %1$d documents</item>
   </plurals>
 </resources>

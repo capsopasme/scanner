@@ -49,6 +49,15 @@ internal interface DataModule {
     fun documentRepository(implementation: DefaultDocumentRepository): DocumentRepository
 
     @Binds
+    fun labelRepository(implementation: DefaultLabelRepository): LabelRepository
+
+    @Binds
+    fun deletions(implementation: DefaultDeletions): Deletions
+
+    @Binds
+    fun undoTime(implementation: AccessibleUndoTime): UndoTime
+
+    @Binds
     fun photoReader(implementation: AndroidPhotoReader): PhotoReader
 
     @Binds
@@ -71,6 +80,12 @@ internal interface DataModule {
 
         @Provides
         fun documentDao(database: ScannerDatabase): DocumentDao = database.documents()
+
+        @Provides
+        fun labelDao(database: ScannerDatabase): LabelDao = database.labels()
+
+        @Provides
+        fun deletionDao(database: ScannerDatabase): DeletionDao = database.deletions()
 
         @Provides
         @Singleton

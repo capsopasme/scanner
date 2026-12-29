@@ -96,7 +96,7 @@ internal class ScanViewModel @AssistedInject constructor(
         val result: ScanResult? = null,
     )
 
-    private val session = repository.startSession(key.documentId)
+    private val session = repository.startSession(key.documentId, key.folderId)
     private val progress = MutableStateFlow(Progress(documentId = key.documentId))
 
     /**

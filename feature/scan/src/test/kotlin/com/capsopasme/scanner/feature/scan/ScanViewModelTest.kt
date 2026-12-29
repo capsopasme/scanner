@@ -83,6 +83,13 @@ class ScanViewModelTest {
     }
 
     @Test
+    fun `a new document goes into the folder it was started from`() = runTest {
+        viewModel(ScanKey(folderId = "taxes")).capture()
+        assertThat(repository.target).isNull()
+        assertThat(repository.folder).isEqualTo("taxes")
+    }
+
+    @Test
     fun `a photo without a page is offered for review`() = runTest {
         repository.needsReview = true
         val viewModel = viewModel()
@@ -328,6 +335,7 @@ class ScanViewModelTest {
         var gate: CompletableDeferred<Unit>? = null
         var needsReview = false
         var target: String? = null
+        var folder: String? = null
         var replaced: String? = null
         val outlines = mutableListOf<Quad?>()
         val filters = mutableListOf<PageFilter>()
@@ -340,8 +348,9 @@ class ScanViewModelTest {
             return SavedPage(documentId, "page $pages", File("page $pages.jpg"), needsReview)
         }
 
-        override fun startSession(documentId: String?): ScanSession {
+        override fun startSession(documentId: String?, folderId: String?): ScanSession {
             target = documentId
+            folder = folderId
             return object : ScanSession {
                 override suspend fun add(photo: File, liveOutline: Quad?, filter: PageFilter): SavedPage {
                     outlines += liveOutline
@@ -369,8 +378,8 @@ class ScanViewModelTest {
         override suspend fun setEdit(pageId: String, edit: PageEdit) = Unit
         override suspend fun setLook(documentId: String, look: PageLook, onProgress: (Int, Int) -> Unit) = Unit
         override suspend fun findOutline(pageId: String): Quad? = null
-        override suspend fun deletePage(pageId: String) = Unit
-        override suspend fun delete(documentId: String) = Unit
+        override suspend fun rename(documentId: String, title: String) = Unit
+        override suspend fun reorderPages(documentId: String, pageIds: List<String>) = Unit
         override suspend fun cleanUp() = Unit
     }
 }

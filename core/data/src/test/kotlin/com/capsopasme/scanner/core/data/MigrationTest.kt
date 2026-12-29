@@ -7,6 +7,8 @@ import androidx.sqlite.execSQL
 import androidx.test.core.app.ApplicationProvider
 import com.capsopasme.scanner.core.model.Document
 import com.capsopasme.scanner.core.model.PageEdit
+import com.capsopasme.scanner.core.model.PageFilter
+import com.capsopasme.scanner.core.model.PageLook
 import com.capsopasme.scanner.core.model.Quad
 import com.google.common.truth.Truth.assertThat
 import java.io.File
@@ -76,6 +78,22 @@ class MigrationTest {
         assertThat(page.image).isEqualTo(File("pages/p/page-4.jpg"))
         assertThat(page.edit).isEqualTo(PageEdit(Quad.Full))
         assertThat(page.bilevel).isNull()
+    }
+
+    @Test
+    fun `documents from version 3 are complete, and neither deleted nor sorted`() = runBlocking {
+        val name = create(
+            3,
+            "INSERT INTO documents VALUES ('d', 'Invoice', 1000, 2000)",
+            "INSERT INTO pages VALUES ('p', 'd', 0, '0,0;1,0;1,1;0,1', 2970, 2100, 1000, 2, 'black_white', 10, -5, 1, 1.5)",
+            "INSERT INTO pages VALUES ('q', 'd', 1, '0,0;1,0;1,1;0,1', 2100, 2970, 1000, 0, 'magic', 0, 0, 0, 0)",
+        )
+        val document = open(name)
+        assertThat(document.folder).isNull()
+        assertThat(document.tags).isEmpty()
+        assertThat(document.pages.map { it.id }).containsExactly("p", "q").inOrder()
+        assertThat(document.pages[0].edit)
+            .isEqualTo(PageEdit(Quad.Full, 1, 1.5f, PageLook(PageFilter.BlackWhite, brightness = 10, contrast = -5)))
     }
 
     private suspend fun open(name: String): Document {

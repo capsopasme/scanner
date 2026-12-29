@@ -39,6 +39,9 @@ private val LightColors = lightColorScheme(
     surfaceContainerHighest = Color(0xFFDCE2E0),
     outline = Color(0xFF8A9591),
     outlineVariant = Color(0xFFCED6D3),
+    inverseSurface = Color(0xFF26302D),
+    inverseOnSurface = Color(0xFFEDF2F0),
+    inversePrimary = Color(0xFF7BE3C6),
     error = Color(0xFFB3261E),
 )
 
@@ -64,6 +67,9 @@ private val DarkColors = darkColorScheme(
     surfaceContainerHighest = Color(0xFF2C3431),
     outline = Color(0xFF72807B),
     outlineVariant = Color(0xFF333D39),
+    inverseSurface = Color(0xFFE3E9E6),
+    inverseOnSurface = Color(0xFF1B2220),
+    inversePrimary = Color(0xFF0B6B58),
     error = Color(0xFFF2B8B5),
 )
 

@@ -9,6 +9,7 @@ import androidx.room3.Entity
 import androidx.room3.ForeignKey
 import androidx.room3.Index
 import androidx.room3.Insert
+import androidx.room3.Junction
 import androidx.room3.PrimaryKey
 import androidx.room3.Query
 import androidx.room3.Relation
@@ -23,6 +24,10 @@ internal data class DocumentEntity(
     val title: String,
     @ColumnInfo(name = "created_at") val createdAt: Long,
     @ColumnInfo(name = "updated_at", index = true) val updatedAt: Long,
+    /** Not a foreign key: adding one would mean rebuilding this table, and with it every document. */
+    @ColumnInfo(name = "folder_id") val folderId: String? = null,
+    /** When the document was deleted. It can be brought back until its row is gone. See [Deletions]. */
+    @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
 )
 
 /** Image files are not listed here: their paths follow from the page's id. See [PageFiles]. */
@@ -53,6 +58,39 @@ internal data class PageEntity(
     @ColumnInfo(defaultValue = "0") val contrast: Int = 0,
     @ColumnInfo(name = "quarter_turns", defaultValue = "0") val quarterTurns: Int = 0,
     @ColumnInfo(defaultValue = "0") val tilt: Float = 0f,
+    /** When the page was deleted by itself. Pages of a deleted document are not marked. */
+    @ColumnInfo(name = "deleted_at") val deletedAt: Long? = null,
+)
+
+@Entity(tableName = "folders", indices = [Index("name", unique = true)])
+internal data class FolderEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(collate = ColumnInfo.NOCASE) val name: String,
+)
+
+@Entity(tableName = "tags", indices = [Index("name", unique = true)])
+internal data class TagEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(collate = ColumnInfo.NOCASE) val name: String,
+)
+
+@Entity(
+    tableName = "document_tags",
+    primaryKeys = ["document_id", "tag_id"],
+    foreignKeys = [
+        ForeignKey(
+            entity = DocumentEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["document_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(entity = TagEntity::class, parentColumns = ["id"], childColumns = ["tag_id"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("tag_id")],
+)
+internal data class DocumentTagEntity(
+    @ColumnInfo(name = "document_id") val documentId: String,
+    @ColumnInfo(name = "tag_id") val tagId: String,
 )
 
 internal data class DocumentRow(
@@ -60,33 +98,51 @@ internal data class DocumentRow(
     @ColumnInfo(name = "page_count") val pageCount: Int,
     @ColumnInfo(name = "cover_page_id") val coverPageId: String?,
     @ColumnInfo(name = "cover_revision") val coverRevision: Int?,
+    @Relation(parentColumns = ["folder_id"], entityColumns = ["id"]) val folder: FolderEntity?,
+    @Relation(
+        parentColumns = ["id"],
+        entityColumns = ["id"],
+        associateBy = Junction(DocumentTagEntity::class, parentColumns = ["document_id"], entityColumns = ["tag_id"]),
+    )
+    val tags: List<TagEntity>,
 )
 
 internal data class DocumentWithPages(
     @Embedded val document: DocumentEntity,
     @Relation(parentColumns = ["id"], entityColumns = ["document_id"]) val pages: List<PageEntity>,
+    @Relation(parentColumns = ["folder_id"], entityColumns = ["id"]) val folder: FolderEntity?,
+    @Relation(
+        parentColumns = ["id"],
+        entityColumns = ["id"],
+        associateBy = Junction(DocumentTagEntity::class, parentColumns = ["document_id"], entityColumns = ["tag_id"]),
+    )
+    val tags: List<TagEntity>,
 )
 
 @Dao
 internal interface DocumentDao {
+    @Transaction
     @Query(
         """
         SELECT d.*,
-            (SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id) AS page_count,
-            (SELECT p.id FROM pages p WHERE p.document_id = d.id ORDER BY p.position LIMIT 1) AS cover_page_id,
-            (SELECT p.revision FROM pages p WHERE p.document_id = d.id ORDER BY p.position LIMIT 1) AS cover_revision
+            (SELECT COUNT(*) FROM pages p WHERE p.document_id = d.id AND p.deleted_at IS NULL) AS page_count,
+            (SELECT p.id FROM pages p WHERE p.document_id = d.id AND p.deleted_at IS NULL
+                ORDER BY p.position LIMIT 1) AS cover_page_id,
+            (SELECT p.revision FROM pages p WHERE p.document_id = d.id AND p.deleted_at IS NULL
+                ORDER BY p.position LIMIT 1) AS cover_revision
         FROM documents d
+        WHERE d.deleted_at IS NULL
         ORDER BY d.updated_at DESC
         """,
     )
     fun observeAll(): Flow<List<DocumentRow>>
 
     @Transaction
-    @Query("SELECT * FROM documents WHERE id = :id")
+    @Query("SELECT * FROM documents WHERE id = :id AND deleted_at IS NULL")
     fun observe(id: String): Flow<DocumentWithPages?>
 
     @Transaction
-    @Query("SELECT * FROM documents WHERE id = :id")
+    @Query("SELECT * FROM documents WHERE id = :id AND deleted_at IS NULL")
     suspend fun get(id: String): DocumentWithPages?
 
     @Insert
@@ -101,14 +157,18 @@ internal interface DocumentDao {
     @Query("UPDATE documents SET updated_at = :time WHERE id = :id")
     suspend fun touch(id: String, time: Long): Int
 
-    @Query("DELETE FROM documents WHERE id = :id")
-    suspend fun delete(id: String)
+    @Query("UPDATE documents SET title = :title WHERE id = :id")
+    suspend fun setTitle(id: String, title: String)
 
-    @Query("SELECT * FROM pages WHERE id = :id")
+    @Query("SELECT * FROM pages WHERE id = :id AND deleted_at IS NULL")
     suspend fun page(id: String): PageEntity?
 
-    @Query("SELECT COUNT(*) FROM pages WHERE document_id = :documentId")
-    suspend fun pageCount(documentId: String): Int
+    /** Every page of a document in order, deleted ones included. */
+    @Query("SELECT id FROM pages WHERE document_id = :documentId ORDER BY position")
+    suspend fun pageOrder(documentId: String): List<String>
+
+    @Query("UPDATE pages SET position = :position WHERE id = :id")
+    suspend fun setPosition(id: String, position: Int)
 
     @Query("DELETE FROM pages WHERE id = :id")
     suspend fun deletePageRow(id: String)
@@ -158,23 +218,40 @@ internal interface DocumentDao {
         return true
     }
 
-    /** Deletes a page, and its document too when that was the last one. */
+    /**
+     * Puts the pages of a document in the order of [pageIds]. Pages that are not in the list stay where
+     * they are: some may just have been scanned, and deleted ones can still come back.
+     */
     @Transaction
-    suspend fun deletePage(page: PageEntity, time: Long) {
-        deletePageRow(page.id)
-        if (pageCount(page.documentId) == 0) delete(page.documentId) else touch(page.documentId, time)
+    suspend fun reorder(documentId: String, pageIds: List<String>, time: Long) {
+        val before = pageOrder(documentId)
+        val moving = pageIds.filter(before.toSet()::contains).distinct()
+        val next = moving.iterator()
+        val after = before.map { if (it in moving) next.next() else it }
+        if (after == before) return
+        after.forEachIndexed { position, id -> setPosition(id, position) }
+        touch(documentId, time)
     }
 }
 
 @Database(
-    entities = [DocumentEntity::class, PageEntity::class],
-    version = 3,
+    entities = [
+        DocumentEntity::class, PageEntity::class, FolderEntity::class, TagEntity::class, DocumentTagEntity::class,
+    ],
+    version = 4,
     // 2: pages.revision
     // 3: pages.filter, brightness, contrast, quarter_turns and tilt
-    autoMigrations = [AutoMigration(from = 1, to = 2), AutoMigration(from = 2, to = 3)],
+    // 4: folders, tags, document_tags, documents.folder_id, and deleted_at of documents and pages
+    autoMigrations = [
+        AutoMigration(from = 1, to = 2),
+        AutoMigration(from = 2, to = 3),
+        AutoMigration(from = 3, to = 4),
+    ],
 )
 internal abstract class ScannerDatabase : RoomDatabase() {
     abstract fun documents(): DocumentDao
+    abstract fun labels(): LabelDao
+    abstract fun deletions(): DeletionDao
 
     companion object {
         const val FILE_NAME = "scanner.db"

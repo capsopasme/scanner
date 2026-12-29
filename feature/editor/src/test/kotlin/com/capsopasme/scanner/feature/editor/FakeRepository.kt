@@ -49,13 +49,13 @@ internal class FakeRepository(edit: PageEdit, pageCount: Int = 1) : DocumentRepo
     }
 
     override val documents: Flow<List<DocumentSummary>> = emptyFlow()
-    override fun startSession(documentId: String?): ScanSession = object : ScanSession {
+    override fun startSession(documentId: String?, folderId: String?): ScanSession = object : ScanSession {
         override suspend fun add(photo: File, liveOutline: Quad?, filter: PageFilter): SavedPage = throw IOException()
         override suspend fun import(photo: Uri, filter: PageFilter): SavedPage = throw IOException()
     }
 
     override suspend fun replacePage(pageId: String, photo: File, liveOutline: Quad?): SavedPage = throw IOException()
-    override suspend fun deletePage(pageId: String) = Unit
-    override suspend fun delete(documentId: String) = Unit
+    override suspend fun rename(documentId: String, title: String) = Unit
+    override suspend fun reorderPages(documentId: String, pageIds: List<String>) = Unit
     override suspend fun cleanUp() = Unit
 }

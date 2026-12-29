@@ -16,8 +16,6 @@
   <string name="document_share">分享 PDF</string>
   <string name="document_exporting">正在生成…</string>
   <string name="document_delete">删除</string>
-  <string name="document_delete_title">删除这份文档？</string>
-  <string name="document_delete_text">“%1$s”及其所有页面将从这台手机上删除，且无法恢复。</string>
   <string name="document_cancel">取消</string>
   <string name="document_export_failed_title">PDF 未能生成</string>
   <string name="document_export_failed_text">请确认手机有剩余空间，然后重试。</string>
@@ -29,10 +27,58 @@
   <string name="document_page_more">第 %1$d 页的选项</string>
   <string name="document_retake">重拍</string>
   <string name="document_delete_page">删除此页</string>
-  <string name="document_delete_page_title">删除第 %1$d 页？</string>
-  <string name="document_delete_page_text">该页面及其照片将从这台手机上删除，且无法恢复。</string>
-  <string name="document_delete_last_page_text">这是唯一的一页，整份文档将一并删除，且无法恢复。</string>
   <plurals name="library_import_failed">
     <item quantity="other">有 %1$d 张照片无法读取，已跳过。</item>
+  </plurals>
+
+  <string name="library_scan_to">扫描到“%1$s”</string>
+  <string name="library_search">搜索标题、文件夹和标签</string>
+  <string name="library_search_clear">清除搜索</string>
+  <string name="library_nothing_title">没有匹配的文档</string>
+  <string name="library_nothing_text">试试更少或更短的关键词，或者换一个文件夹或标签。</string>
+  <string name="library_folder_empty_title">这个文件夹是空的</string>
+  <string name="library_folder_empty_text">现在扫描的文档会直接放进来。也可以长按文档选中，再移到这里。</string>
+  <string name="library_show_all">显示全部文档</string>
+  <plurals name="documents">
+    <item quantity="other">%1$d 份文档</item>
+  </plurals>
+
+  <string name="select">选择</string>
+  <string name="select_all">全选</string>
+  <string name="selection_end">取消选择</string>
+  <plurals name="selected">
+    <item quantity="other">已选 %1$d 项</item>
+  </plurals>
+
+  <string name="labels_title">文件夹和标签</string>
+  <string name="folders">文件夹</string>
+  <string name="folders_empty">还没有文件夹。一份文档只能放在一个文件夹里。</string>
+  <string name="folder_new">新建文件夹</string>
+  <string name="folder_none">不放入文件夹</string>
+  <string name="folder_move">移到文件夹</string>
+  <string name="folder_delete_title">删除文件夹“%1$s”？</string>
+  <string name="folder_delete_text">里面的文档会保留，只是不再属于任何文件夹。</string>
+  <string name="tags">标签</string>
+  <string name="tags_empty">还没有标签。一份文档可以有多个标签。</string>
+  <string name="tag_new">新建标签</string>
+  <string name="tag_delete_title">删除标签“%1$s”？</string>
+  <string name="tag_delete_text">带有它的文档会保留，只是去掉这个标签。</string>
+  <string name="label_more">“%1$s”的选项</string>
+  <string name="rename">重命名</string>
+  <string name="name">名称</string>
+  <string name="name_taken">这个名称已被使用</string>
+  <string name="save">保存</string>
+
+  <string name="overview_open">页面总览</string>
+  <string name="overview_close">逐页查看</string>
+  <string name="overview_hint">长按页面并拖动即可调整顺序。</string>
+  <string name="overview_earlier">前移</string>
+  <string name="overview_later">后移</string>
+
+  <string name="undo">撤销</string>
+  <string name="deleted_page">已删除第 %1$d 页</string>
+  <string name="deleted_document">已删除“%1$s”</string>
+  <plurals name="deleted_documents">
+    <item quantity="other">已删除 %1$d 份文档</item>
   </plurals>
 </resources>

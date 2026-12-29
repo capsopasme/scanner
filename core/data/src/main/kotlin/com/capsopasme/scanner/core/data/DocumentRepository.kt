@@ -46,8 +46,14 @@ interface DocumentRepository {
 
     suspend fun page(pageId: String): Page?
 
-    /** Starts adding pages to a document, or to a new one when [documentId] is null. */
-    fun startSession(documentId: String?): ScanSession
+    /** Starts adding pages to a document, or to a new one in [folderId] when [documentId] is null. */
+    fun startSession(documentId: String?, folderId: String? = null): ScanSession
+
+    /** A blank [title] changes nothing. */
+    suspend fun rename(documentId: String, title: String)
+
+    /** Puts pages in the order of [pageIds]. Pages of the document that are not listed keep their places. */
+    suspend fun reorderPages(documentId: String, pageIds: List<String>)
 
     /**
      * Puts a new photo in the place of a page, with the same filter.
@@ -79,11 +85,6 @@ interface DocumentRepository {
 
     /** Searches the page's photo once more, and returns null when no page stands out in it. */
     suspend fun findOutline(pageId: String): Quad?
-
-    /** Deletes a page, and its document too when that was the last one. */
-    suspend fun deletePage(pageId: String)
-
-    suspend fun delete(documentId: String)
 
     /** Removes files left behind by a scan that was cut short. Call once when the app starts. */
     suspend fun cleanUp()
@@ -125,7 +126,7 @@ internal class DefaultDocumentRepository @Inject constructor(
     @param:IoDispatcher private val io: CoroutineDispatcher,
 ) : DocumentRepository {
     override val documents: Flow<List<DocumentSummary>> = dao.observeAll().map { rows ->
-        rows.map { (document, pageCount, coverPageId, coverRevision) ->
+        rows.map { (document, pageCount, coverPageId, coverRevision, folder, tags) ->
             DocumentSummary(
                 id = document.id,
                 title = document.title,
@@ -133,6 +134,8 @@ internal class DefaultDocumentRepository @Inject constructor(
                 updatedAt = Instant.ofEpochMilli(document.updatedAt),
                 pageCount = pageCount,
                 cover = coverPageId?.let { files.image(it, coverRevision ?: 0) },
+                folder = folder?.toFolder(),
+                tags = tags.map(TagEntity::toTag),
             )
         }
     }
@@ -141,9 +144,18 @@ internal class DefaultDocumentRepository @Inject constructor(
 
     override suspend fun page(pageId: String): Page? = dao.page(pageId)?.toPage(files)
 
-    override fun startSession(documentId: String?): ScanSession = Session(documentId)
+    override suspend fun rename(documentId: String, title: String) {
+        val name = title.trim()
+        if (name.isNotEmpty()) dao.setTitle(documentId, name)
+    }
 
-    private inner class Session(private var documentId: String?) : ScanSession {
+    override suspend fun reorderPages(documentId: String, pageIds: List<String>) = scope.async {
+        dao.reorder(documentId, pageIds, clock.millis())
+    }.await()
+
+    override fun startSession(documentId: String?, folderId: String?): ScanSession = Session(documentId, folderId)
+
+    private inner class Session(private var documentId: String?, private val folderId: String?) : ScanSession {
         /** Serves callers in the order they arrive, which is what keeps the pages in order. */
         private val turn = Mutex()
 
@@ -162,7 +174,9 @@ internal class DefaultDocumentRepository @Inject constructor(
                             dao.append(page.copy(documentId = existing), newDocument = null)
                             existing
                         } else {
-                            val new = DocumentEntity(UUID.randomUUID().toString(), titles.next(), page.createdAt, page.createdAt)
+                            val new = DocumentEntity(
+                                UUID.randomUUID().toString(), titles.next(), page.createdAt, page.createdAt, folderId,
+                            )
                             dao.append(page.copy(documentId = new.id), new)
                             documentId = new.id
                             new.id
@@ -235,7 +249,7 @@ internal class DefaultDocumentRepository @Inject constructor(
     }.await()
 
     override suspend fun setLook(documentId: String, look: PageLook, onProgress: (done: Int, total: Int) -> Unit) = scope.async {
-        val pages = dao.get(documentId)?.pages.orEmpty().sortedBy(PageEntity::position)
+        val pages = dao.get(documentId)?.pages.orEmpty().filter { it.deletedAt == null }.sortedBy(PageEntity::position)
         pages.forEachIndexed { index, page ->
             onProgress(index, pages.size)
             // A page may have been deleted meanwhile, which is fine.
@@ -265,19 +279,6 @@ internal class DefaultDocumentRepository @Inject constructor(
 
     override suspend fun findOutline(pageId: String): Quad? = processor.findOutline(files.original(pageId))
 
-    // Screens close as soon as what they show is gone, and must not take the file clean-up with them.
-    override suspend fun deletePage(pageId: String) = scope.async {
-        val page = dao.page(pageId) ?: return@async
-        dao.deletePage(page, clock.millis())
-        withContext(io) { files.delete(pageId) }
-    }.await()
-
-    override suspend fun delete(documentId: String) = scope.async {
-        val pages = dao.get(documentId)?.pages.orEmpty()
-        dao.delete(documentId)
-        withContext(io) { pages.forEach { files.delete(it.id) } }
-    }.await()
-
     override suspend fun cleanUp() {
         val known = dao.pageIds().toSet()
         withContext(io) { files.sweep(known, clock.instant().minus(ORPHAN_AGE).toEpochMilli()) }
@@ -293,7 +294,9 @@ internal fun DocumentWithPages.toDocument(files: PageFiles) = Document(
     title = document.title,
     createdAt = Instant.ofEpochMilli(document.createdAt),
     updatedAt = Instant.ofEpochMilli(document.updatedAt),
-    pages = pages.sortedBy(PageEntity::position).map { it.toPage(files) },
+    pages = pages.filter { it.deletedAt == null }.sortedBy(PageEntity::position).map { it.toPage(files) },
+    folder = folder?.toFolder(),
+    tags = tags.map(TagEntity::toTag),
 )
 
 internal fun PageEntity.toPage(files: PageFiles) = Page(

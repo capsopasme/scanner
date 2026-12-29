@@ -1,7 +1,9 @@
 package com.capsopasme.scanner
 
+import com.capsopasme.scanner.core.data.Deletions
 import com.capsopasme.scanner.core.data.DocumentExporter
 import com.capsopasme.scanner.core.data.DocumentRepository
+import com.capsopasme.scanner.core.data.LabelRepository
 import com.capsopasme.scanner.core.data.ScanPreferences
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -12,6 +14,8 @@ import dagger.hilt.components.SingletonComponent
 @InstallIn(SingletonComponent::class)
 interface TestAccess {
     fun repository(): DocumentRepository
+    fun labels(): LabelRepository
+    fun deletions(): Deletions
     fun exporter(): DocumentExporter
     fun preferences(): ScanPreferences
 }

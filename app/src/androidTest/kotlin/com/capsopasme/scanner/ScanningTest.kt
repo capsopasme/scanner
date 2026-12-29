@@ -6,19 +6,25 @@ import android.graphics.Color
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import android.view.KeyEvent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -68,13 +74,20 @@ class ScanningTest {
     @Before
     fun setUp() = runBlocking {
         access.preferences().update { ScanOptions(autoCapture = false, batch = false) }
-        deleteDocuments()
+        deleteEverything()
+        // Until then, the screen offers to bring them back.
+        access.deletions().undoable.first { it == null }
+        Unit
     }
 
     @After
-    fun deleteDocuments() = runBlocking {
-        access.repository().documents.first().forEach { access.repository().delete(it.id) }
+    fun deleteEverything() = runBlocking {
+        access.deletions().deleteDocuments(access.repository().documents.first().map { it.id }.toSet())
+        access.labels().folders.first().forEach { access.labels().deleteFolder(it.id) }
+        access.labels().tags.first().forEach { access.labels().deleteTag(it.id) }
     }
+
+    private val pageFolders get() = File(instrumentation.targetContext.filesDir, "pages").list().orEmpty().toSet()
 
     /** Keeps a picture for CI to upload. */
     private fun screenshot(name: String, waitUntilIdle: Boolean = true) {
@@ -84,6 +97,14 @@ class ScanningTest {
         val picture = instrumentation.uiAutomation.takeScreenshot() ?: return
         File(folder).mkdirs()
         File(folder, "$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    }
+
+    private fun pressBack() {
+        compose.waitForIdle()
+        Thread.sleep(SETTLE_MS) // Until the window on top has the focus.
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.waitForIdle()
+        Thread.sleep(SETTLE_MS)
     }
 
     private val shutter = hasContentDescription("Scan this page") and isEnabled()
@@ -192,8 +213,94 @@ class ScanningTest {
         compose.waitUntilExactlyOneExists(hasContentDescription("Options for page 1"), CAMERA_TIMEOUT_MS)
         compose.onNodeWithContentDescription("Options for page 1").performClick()
         compose.onNodeWithText("Delete page").performClick()
-        compose.onNodeWithText("Delete").performClick()
         compose.waitUntil(CAMERA_TIMEOUT_MS) { pages().map { it.id } == before.drop(1).map { it.id } }
+    }
+
+    @Test
+    fun aDocumentIsPutInOrderFiledFoundAndBroughtBack() {
+        val folder = File(instrumentation.targetContext.cacheDir, "order-test").apply { mkdirs() }
+        // Told apart by their shape.
+        val photos = listOf(600 to 900, 900 to 600, 700 to 700).mapIndexed { i, (width, height) ->
+            val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(40, 90 + 40 * i, 160)) }
+            val file = File(folder, "$i.png")
+            file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            Uri.fromFile(file)
+        }
+        runBlocking { access.repository().startSession(null).importAll(photos, PageFilter.Original) {} }
+        folder.deleteRecursively()
+        val before = pages().map { it.id }
+        assertThat(before).hasSize(3)
+        val title = runBlocking { access.repository().documents.first().single().title }
+
+        // The first page goes behind the third.
+        compose.waitUntilExactlyOneExists(hasText(title), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithText(title).performClick()
+        compose.waitUntilExactlyOneExists(hasContentDescription("Page overview"), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithContentDescription("Page overview").performClick()
+        compose.waitUntilExactlyOneExists(hasTestTag("overview"), CAMERA_TIMEOUT_MS)
+        compose.waitForIdle()
+        val overview = compose.onNodeWithTag("overview")
+        fun middle(description: String) = compose.onNodeWithContentDescription(description).fetchSemanticsNode().boundsInRoot.center -
+            overview.fetchSemanticsNode().boundsInRoot.topLeft
+        val from = middle("Page 1 of 3")
+        val to = middle("Page 3 of 3")
+        overview.performTouchInput {
+            down(from)
+            advanceEventTime(viewConfiguration.longPressTimeoutMillis + 100)
+            moveTo(from + Offset(3f, 3f))
+        }
+        for (step in 1..8) overview.performTouchInput { moveTo(from + (to - from) * (step / 8f)) }
+        compose.waitForIdle()
+        screenshot("overview")
+        overview.performTouchInput { up() }
+        val after = listOf(before[1], before[2], before[0])
+        compose.waitUntil(CAMERA_TIMEOUT_MS) { pages().map { it.id } == after }
+
+        // A name, a folder and a tag.
+        compose.onNodeWithText(title).performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("房租合同 Lease")
+        compose.onNodeWithText("Save").performClick()
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Move to folder").performClick()
+        compose.waitUntilExactlyOneExists(hasText("New folder"), CAMERA_TIMEOUT_MS)
+        // Back closes the question for a name, and leaves the sheet under it.
+        compose.onNodeWithText("New folder").performClick()
+        compose.waitUntilExactlyOneExists(hasSetTextAction(), CAMERA_TIMEOUT_MS)
+        repeat(2) {
+            // The first press may only have closed the keyboard.
+            if (compose.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty()) pressBack()
+        }
+        compose.waitUntilDoesNotExist(hasSetTextAction(), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithText("New folder").performClick()
+        compose.onNode(hasSetTextAction()).performTextInput("Apartment")
+        compose.onNodeWithText("Save").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Apartment"), CAMERA_TIMEOUT_MS)
+        screenshot("organized")
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntilDoesNotExist(hasTestTag("overview"), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithContentDescription("Back").performClick()
+
+        // Found by any part of its name.
+        val search = hasSetTextAction()
+        compose.waitUntilExactlyOneExists(search, CAMERA_TIMEOUT_MS)
+        compose.onNode(search).performTextInput("lease 合同")
+        compose.waitUntilExactlyOneExists(hasText("房租合同 Lease"), CAMERA_TIMEOUT_MS)
+        compose.onNode(search).performTextReplacement("invoice")
+        compose.waitUntilExactlyOneExists(hasText("No matching documents"), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithText("Show all documents").performClick()
+        compose.waitUntilExactlyOneExists(hasText("房租合同 Lease"), CAMERA_TIMEOUT_MS)
+
+        // Deleted by mistake, and brought back whole.
+        compose.onNodeWithText("房租合同 Lease").performTouchInput { longClick() }
+        compose.waitUntilExactlyOneExists(hasText("1 selected"), CAMERA_TIMEOUT_MS)
+        screenshot("selection")
+        compose.onNodeWithContentDescription("Delete").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Undo"), CAMERA_TIMEOUT_MS)
+        compose.onNodeWithText("Undo").performClick()
+        compose.waitUntilExactlyOneExists(hasText("房租合同 Lease"), CAMERA_TIMEOUT_MS)
+        assertThat(pages().map { it.id }).isEqualTo(after)
+        assertThat(pages().all { it.image.exists() && it.original.exists() }).isTrue()
+        assertThat(runBlocking { access.repository().documents.first().single().folder?.name }).isEqualTo("Apartment")
     }
 
     @Test
@@ -245,12 +352,10 @@ class ScanningTest {
         compose.waitUntilExactlyOneExists(hasContentDescription("More options"), CAMERA_TIMEOUT_MS)
         compose.onNodeWithContentDescription("More options").performClick()
         compose.onNodeWithText("Delete").performClick()
-        compose.onNodeWithText("Delete this document?").assertIsDisplayed()
-        compose.onNodeWithText("Delete").performClick()
         compose.waitUntilExactlyOneExists(hasText("Scan your first page"), CAMERA_TIMEOUT_MS)
-        compose.waitUntil(CAMERA_TIMEOUT_MS) {
-            File(instrumentation.targetContext.filesDir, "pages").list().orEmpty().isEmpty()
-        }
+        // Its photos go once it cannot be brought back any more.
+        assertThat(pageFolders).hasSize(2)
+        compose.waitUntil(CAMERA_TIMEOUT_MS) { pageFolders.isEmpty() }
     }
 
     /** Opens the PDF with Android's own reader, the one most viewers are built on. */

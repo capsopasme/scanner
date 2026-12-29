@@ -16,7 +16,7 @@ android {
     defaultConfig {
         applicationId = "com.capsopasme.scanner"
         versionCode = providers.environmentVariable("VERSION_CODE").map(String::toInt).getOrElse(1)
-        versionName = "0.3.0"
+        versionName = "0.4.0"
     }
 
     androidResources {
