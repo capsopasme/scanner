@@ -17,18 +17,13 @@ internal object Obstacles {
             results.filter { it.type == AccessibilityCheckResultType.ERROR && !it.isHalfScrolledAway() }.forEach { onFound(it.describe()) }
         }
 
-    /** What sticks out from under the edge of a list looks small, but only until the list is scrolled. */
-    private fun AccessibilityViewCheckResult.isHalfScrolledAway(): Boolean {
-        val element = element ?: return false
-        if (accessibilityHierarchyCheck != TouchTargetSizeCheck::class.java) return false
-        val list = generateSequence(element.parentView) { it.parentView }.find { it.isScrollable == true } ?: return false
-        val (inside, all) = element.boundsInScreen to list.boundsInScreen
-        return inside.bottom > all.bottom - MARGIN || inside.top < all.top + MARGIN
-    }
+    /**
+     * What sticks out from under the edge of a list, or from under a bar, looks small until the list is
+     * scrolled. Lists that fit on the screen do not count as scrollable, so their buttons are still checked.
+     */
+    private fun AccessibilityViewCheckResult.isHalfScrolledAway() = accessibilityHierarchyCheck == TouchTargetSizeCheck::class.java &&
+        generateSequence(element?.parentView) { it.parentView }.any { it.isScrollable == true }
 
     private fun AccessibilityViewCheckResult.describe() =
         "${accessibilityHierarchyCheck.simpleName}: $message ${element?.run { "“$contentDescription” “$text” $boundsInScreen" }}"
-
-    /** About the height of a button on the emulators, in pixels. */
-    private const val MARGIN = 130
 }

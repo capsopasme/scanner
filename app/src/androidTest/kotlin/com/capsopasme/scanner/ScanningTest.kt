@@ -213,7 +213,9 @@ class ScanningTest {
         compose.waitUntilExactlyOneExists(hasText("Share"), CAMERA_TIMEOUT_MS)
         val enhanced = pages()
         assertThat(enhanced.map { it.edit.look.filter }.toSet()).containsExactly(PageFilter.BlackWhite)
-        assertThat(enhanced.map { it.edit.quarterTurns }).containsExactly(1, 0, 0).inOrder()
+        // Now and then, the blocks look like text that is upside down, and a page has been turned already.
+        val turned = before.mapIndexed { i, page -> (page.edit.quarterTurns + if (i == 0) 1 else 0) % 4 }
+        assertThat(enhanced.map { it.edit.quarterTurns }).isEqualTo(turned)
         assertThat(enhanced.first().width).isEqualTo(adjusted.height)
         assertThat(enhanced.all { it.image.exists() && it.bilevel!!.exists() }).isTrue()
         screenshot("enhanced")
