@@ -27,6 +27,7 @@ import androidx.test.rule.GrantPermissionRule
 import com.capsopasme.scanner.core.data.ScanOptions
 import com.capsopasme.scanner.core.data.importAll
 import com.capsopasme.scanner.core.model.NormPoint
+import com.capsopasme.scanner.core.model.Page
 import com.google.common.truth.Truth.assertThat
 import dagger.hilt.android.EntryPointAccessors
 import java.io.File
@@ -106,9 +107,11 @@ class ScanningTest {
         compose.waitUntilExactlyOneExists(share, CAMERA_TIMEOUT_MS)
     }
 
-    private fun pages() = runBlocking {
-        val document = access.repository().documents.first().single()
-        access.repository().document(document.id).first()!!.pages
+    /** Empty until the first page has been processed: only then is there a document. */
+    private fun pages(): List<Page> = runBlocking {
+        val documents = access.repository().documents.first()
+        if (documents.isEmpty()) return@runBlocking emptyList()
+        access.repository().document(documents.single().id).first()!!.pages
     }
 
     @Test
