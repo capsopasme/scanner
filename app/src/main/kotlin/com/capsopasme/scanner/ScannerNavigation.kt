@@ -26,6 +26,8 @@ import com.capsopasme.scanner.feature.library.DocumentKey
 import com.capsopasme.scanner.feature.library.LabelsKey
 import com.capsopasme.scanner.feature.library.LibraryKey
 import com.capsopasme.scanner.feature.library.libraryEntries
+import com.capsopasme.scanner.feature.reader.ReaderKey
+import com.capsopasme.scanner.feature.reader.readerEntry
 import com.capsopasme.scanner.feature.scan.ScanKey
 import com.capsopasme.scanner.feature.scan.scanEntry
 
@@ -49,7 +51,8 @@ fun ScannerNavigation() {
                 onRetake = { documentId, pageId -> backStack.open(ScanKey(documentId, replacePageId = pageId)) },
                 onAdjust = { pageId -> backStack.open(CropKey(pageId)) },
                 onEnhance = { pageId -> backStack.open(EnhanceKey(pageId)) },
-                onOpen = { documentId -> backStack.open(DocumentKey(documentId)) },
+                onOpen = { documentId, query -> backStack.open(DocumentKey(documentId, query)) },
+                onOpenPage = { documentId, pageId, query -> backStack.open(ReaderKey(documentId, pageId, query)) },
                 onManageLabels = { backStack.open(LabelsKey) },
                 onBack = { backStack.pop() },
             )
@@ -58,6 +61,7 @@ fun ScannerNavigation() {
                 onSaved = { documentId, reviewPageId -> backStack.showSaved(documentId, reviewPageId) },
             )
             editorEntries(onClose = { backStack.pop() })
+            readerEntry(onClose = { backStack.pop() })
         },
     )
 }
@@ -77,7 +81,8 @@ internal fun NavBackStack<NavKey>.pop() {
  */
 internal fun NavBackStack<NavKey>.showSaved(documentId: String, reviewPageId: String? = null) {
     if (lastOrNull() is ScanKey) removeAt(lastIndex)
-    open(DocumentKey(documentId))
+    // Underneath, it may also have been opened by a search.
+    if ((lastOrNull() as? DocumentKey)?.documentId != documentId) add(DocumentKey(documentId))
     if (reviewPageId != null) open(CropKey(reviewPageId))
 }
 

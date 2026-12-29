@@ -1,8 +1,8 @@
 # Scanner 扫描
 
 A document scanner for Android that never goes online. It finds the page in the viewfinder, straightens
-it, removes shadows and makes a PDF, all on the phone. The only permission it has is the camera; the build fails if a
-library tries to add another.
+it, removes shadows, reads the text and makes a PDF, all on the phone. The only permission it has is the
+camera; the build fails if a library tries to add another.
 
 安卓文档扫描应用，所有处理都在手机上完成。唯一的权限是相机，没有联网权限。
 
@@ -14,7 +14,7 @@ library tries to add another.
 | 2 | Auto-capture, batch mode, corner editing with a loupe, retake, gallery import | ✅ |
 | 3 | Five filters, brightness, contrast, rotation, automatic straightening | ✅ |
 | 4 | Page reordering, folders, tags, search by name, rename, undo | ✅ |
-| 5 | On-device OCR (PP-OCRv6 small), copy text, full-text search | |
+| 5 | On-device OCR for Chinese and English, copying text, search inside pages, turning pages upright | ✅ |
 | 6 | Page sizes, quality, JPEG/PNG, searchable PDF, backup, performance and accessibility | |
 
 Requirements already set for later phases are in [docs/roadmap.md](docs/roadmap.md).
@@ -43,17 +43,18 @@ are missing: `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`
 app               navigation, manifest, signing, permission check
 core/model        plain Kotlin types
 core/data         database, page files, export
-core/vision       page detection, flattening and filters (OpenCV)
+core/vision       page detection, flattening, filters and text recognition (OpenCV)
 core/pdf          PDF writer, plain Kotlin
 core/ui           theme, icons, names of filters, the page outline
 feature/scan      camera screen: auto-capture, batch mode, import
 feature/editor    corner editor, filters and rotation
 feature/library   document list, search, folders and tags, document and page overview
+feature/reader    one page close up, selecting and copying its text
 build-logic       settings shared by all modules
 ```
 
 Features depend on core modules and never on each other. Every screen has one view model with one state.
 
 More: [how pages are detected](docs/detection.md), [how they are cleaned up](docs/enhancement.md),
-[how documents are kept](docs/documents.md), [testing](docs/testing.md),
+[how text is read](docs/text.md), [how documents are kept](docs/documents.md), [testing](docs/testing.md),
 [third-party components](THIRD_PARTY.md).

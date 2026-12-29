@@ -186,6 +186,9 @@ internal interface DocumentDao {
         quarterTurns: Int, tilt: Float, width: Int, height: Int,
     ): Int
 
+    @Query("UPDATE page_texts SET revision = revision + 1 WHERE page_id = :pageId AND revision = :revision")
+    suspend fun keepText(pageId: String, revision: Int)
+
     @Query("SELECT id FROM pages")
     suspend fun pageIds(): List<String>
 
@@ -204,6 +207,9 @@ internal interface DocumentDao {
             edit.look.contrast, edit.quarterTurns, edit.tilt, width, height,
         )
         if (changed == 0) return false
+        // Another filter leaves the text where it is, so there is no need to read it again.
+        val isTextInPlace = edit.outline.encode() == page.outline && edit.quarterTurns == page.quarterTurns && edit.tilt == page.tilt
+        if (isTextInPlace) keepText(page.id, page.revision)
         touch(page.documentId, time)
         return true
     }
@@ -237,21 +243,25 @@ internal interface DocumentDao {
 @Database(
     entities = [
         DocumentEntity::class, PageEntity::class, FolderEntity::class, TagEntity::class, DocumentTagEntity::class,
+        PageTextEntity::class,
     ],
-    version = 4,
+    version = 5,
     // 2: pages.revision
     // 3: pages.filter, brightness, contrast, quarter_turns and tilt
     // 4: folders, tags, document_tags, documents.folder_id, and deleted_at of documents and pages
+    // 5: page_texts
     autoMigrations = [
         AutoMigration(from = 1, to = 2),
         AutoMigration(from = 2, to = 3),
         AutoMigration(from = 3, to = 4),
+        AutoMigration(from = 4, to = 5),
     ],
 )
 internal abstract class ScannerDatabase : RoomDatabase() {
     abstract fun documents(): DocumentDao
     abstract fun labels(): LabelDao
     abstract fun deletions(): DeletionDao
+    abstract fun texts(): PageTextDao
 
     companion object {
         const val FILE_NAME = "scanner.db"

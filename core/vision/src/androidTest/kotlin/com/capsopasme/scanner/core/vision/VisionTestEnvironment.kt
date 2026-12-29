@@ -10,7 +10,10 @@ internal object VisionTestEnvironment {
 
     fun prepare() = Unit
 
-    fun openModel(): InputStream = context.assets.open(CornerModel.ASSET)
+    fun openModel(asset: String = CornerModel.ASSET): InputStream = context.assets.open(asset)
+
+    /** Shared by all tests, because loading them takes time. */
+    val textModels by lazy { TextModels(::openModel) }
 
     fun temporaryFolder(): File = context.cacheDir
 }

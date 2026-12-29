@@ -2,7 +2,6 @@ package com.capsopasme.scanner.core.vision
 
 import java.io.InputStream
 import org.opencv.core.Mat
-import org.opencv.core.MatOfByte
 import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.dnn.Dnn
@@ -74,12 +73,7 @@ internal class CornerHeatmap(val values: FloatArray) {
 internal class CornerModel(private val open: () -> InputStream) {
     private val net: Net by lazy {
         OpenCv.ensureLoaded()
-        val bytes = MatOfByte(*open().use { it.readBytes() })
-        try {
-            Dnn.readNetFromONNX(bytes)
-        } finally {
-            bytes.release()
-        }
+        readNetwork(open())
     }
 
     private val output = FloatArray(CHANNELS * CornerHeatmap.SIZE * CornerHeatmap.SIZE)

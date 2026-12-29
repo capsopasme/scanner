@@ -1,5 +1,6 @@
 package com.capsopasme.scanner.feature.library
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -51,12 +52,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -66,25 +69,28 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.capsopasme.scanner.core.data.Deletion
 import com.capsopasme.scanner.core.data.ShareIntents
-import com.capsopasme.scanner.core.model.Document
 import com.capsopasme.scanner.core.model.Folder
 import com.capsopasme.scanner.core.model.Page
-import com.capsopasme.scanner.core.model.Tag
+import com.capsopasme.scanner.core.ui.Highlighter
 import com.capsopasme.scanner.core.ui.R as UiR
+import com.capsopasme.scanner.core.ui.copyText
+import com.capsopasme.scanner.core.ui.drawMarks
 import kotlinx.coroutines.launch
 
 @Composable
 internal fun DocumentScreen(
-    documentId: String,
+    key: DocumentKey,
+    onOpenPage: (pageId: String, query: String?) -> Unit,
     onAddPage: () -> Unit,
     onRetake: (pageId: String) -> Unit,
     onAdjust: (pageId: String) -> Unit,
     onEnhance: (pageId: String) -> Unit,
     onBack: () -> Unit,
 ) {
-    val viewModel = hiltViewModel<DocumentViewModel, DocumentViewModel.Factory> { it.create(documentId) }
+    val viewModel = hiltViewModel<DocumentViewModel, DocumentViewModel.Factory> { it.create(key) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val resources = LocalResources.current
     val currentOnBack by rememberUpdatedState(onBack)
 
     LaunchedEffect(state.isGone) { if (state.isGone) currentOnBack() }
@@ -96,13 +102,19 @@ internal fun DocumentScreen(
     }
     val undoable by viewModel.undoable.collectAsStateWithLifecycle()
     DocumentContent(
-        document = state.document,
-        folders = state.folders,
-        tags = state.tags,
-        isExporting = state.export == ExportState.Running,
+        state,
         undoable = undoable,
         actions = DocumentActions(
             onBack = onBack,
+            onOpenPage = { pageId -> onOpenPage(pageId, state.query) },
+            onCloseSearch = viewModel::closeSearch,
+            onCopyText = { text, unreadCount ->
+                context.copyText(text)
+                if (unreadCount > 0) {
+                    val message = resources.getQuantityString(R.plurals.library_unread, unreadCount, unreadCount)
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
+            },
             onAddPage = onAddPage,
             onShare = viewModel::exportPdf,
             onRename = viewModel::rename,
@@ -131,6 +143,9 @@ internal fun DocumentScreen(
 
 internal class DocumentActions(
     val onBack: () -> Unit = {},
+    val onOpenPage: (pageId: String) -> Unit = {},
+    val onCloseSearch: () -> Unit = {},
+    val onCopyText: (text: String, unreadCount: Int) -> Unit = { _, _ -> },
     val onAddPage: () -> Unit = {},
     val onShare: () -> Unit = {},
     val onRename: (title: String) -> Unit = {},
@@ -151,14 +166,10 @@ internal class DocumentActions(
 private enum class DocumentDialog { Rename, Folder, Tags }
 
 @Composable
-internal fun DocumentContent(
-    document: Document?,
-    folders: List<Folder>,
-    tags: List<Tag>,
-    isExporting: Boolean,
-    undoable: Deletion?,
-    actions: DocumentActions,
-) {
+internal fun DocumentContent(state: DocumentUiState, undoable: Deletion?, actions: DocumentActions) {
+    val document = state.document
+    val list = rememberLazyListState()
+    val hitPosition = rememberHitPosition(state.hits, document?.pages.orEmpty(), list)
     var dialog by rememberSaveable { mutableStateOf<DocumentDialog?>(null) }
     var isOverviewChosen by rememberSaveable { mutableStateOf(false) }
     // There is nothing to put in order in a single page.
@@ -169,29 +180,38 @@ internal fun DocumentContent(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             DocumentBar(
-                document,
+                state,
                 isOverview,
                 onBack = if (isOverview) closeOverview else actions.onBack,
                 onToggleOverview = { isOverviewChosen = !isOverview },
                 onOpen = { dialog = it },
-                onDelete = actions.onDelete,
+                actions,
             )
         },
-        bottomBar = { if (document != null) Actions(isExporting, actions.onAddPage, actions.onShare) },
+        bottomBar = {
+            if (document != null) {
+                Column(Modifier.background(MaterialTheme.colorScheme.background)) {
+                    if (state.query != null) FindBar(state.query, state.hits, hitPosition, actions.onCloseSearch)
+                    Actions(state.export == ExportState.Running, actions.onAddPage, actions.onShare)
+                }
+            }
+        },
         snackbarHost = { UndoBar(undoable, actions.onUndo, Modifier.padding(bottom = 4.dp)) },
     ) { padding ->
-        if (document != null) Pages(document.pages, isOverview, padding, actions, onCloseOverview = closeOverview)
+        if (document != null) {
+            Pages(document.pages, state.hits, hitPosition.of(state.hits), list, isOverview, padding, actions, onCloseOverview = closeOverview)
+        }
     }
     if (document == null) return
     val close = { dialog = null }
     when (dialog) {
         DocumentDialog.Rename -> NameDialog(R.string.rename, document.title, others = emptyList(), close, actions.onRename)
         DocumentDialog.Folder -> FolderSheet(
-            folders, document.folder, areInNone = document.folder == null,
+            state.folders, document.folder, areInNone = document.folder == null,
             onPick = actions.onMove, onCreate = actions.onMoveToNew, onDismiss = close,
         )
         DocumentDialog.Tags -> TagSheet(
-            tags, tagStates(listOf(document.tags)), actions.onSetTag, onCreate = actions.onSetNewTag, onDismiss = close,
+            state.tags, tagStates(listOf(document.tags)), actions.onSetTag, onCreate = actions.onSetNewTag, onDismiss = close,
         )
         null -> Unit
     }
@@ -200,13 +220,14 @@ internal fun DocumentContent(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DocumentBar(
-    document: Document?,
+    state: DocumentUiState,
     isOverview: Boolean,
     onBack: () -> Unit,
     onToggleOverview: () -> Unit,
     onOpen: (DocumentDialog) -> Unit,
-    onDelete: () -> Unit,
+    actions: DocumentActions,
 ) {
+    val document = state.document
     TopAppBar(
         title = {
             if (document != null) {
@@ -252,9 +273,16 @@ private fun DocumentBar(
                 MenuItem(R.string.rename, UiR.drawable.ic_edit) { open(DocumentDialog.Rename) }
                 MenuItem(R.string.folder_move, UiR.drawable.ic_folder) { open(DocumentDialog.Folder) }
                 MenuItem(R.string.tags, UiR.drawable.ic_sell) { open(DocumentDialog.Tags) }
+                val text = document.pages.mapNotNull { state.texts[it.id]?.text?.ifEmpty { null } }.joinToString("\n\n")
+                if (text.isNotEmpty()) {
+                    MenuItem(R.string.document_copy, UiR.drawable.ic_content_copy) {
+                        close()
+                        actions.onCopyText(text, document.pages.count { it.id !in state.texts })
+                    }
+                }
                 MenuItem(R.string.document_delete, UiR.drawable.ic_delete) {
                     close()
-                    onDelete()
+                    actions.onDelete()
                 }
             }
         },
@@ -269,12 +297,14 @@ private fun DocumentBar(
 @Composable
 private fun Pages(
     pages: List<Page>,
+    hits: List<Hit>,
+    currentHit: Int,
+    list: LazyListState,
     isOverview: Boolean,
     padding: PaddingValues,
     actions: DocumentActions,
     onCloseOverview: () -> Unit,
 ) {
-    val list = rememberLazyListState()
     val grid = rememberLazyGridState()
     ShowAddedPages(pages) { index ->
         // The hint comes before the first page.
@@ -296,19 +326,26 @@ private fun Pages(
                 onReorder = actions.onReorder,
             )
         } else {
-            PageList(pages, list, padding, actions)
+            PageList(pages, hits, currentHit, list, padding, actions)
         }
     }
 }
 
 @Composable
-private fun PageList(pages: List<Page>, list: LazyListState, padding: PaddingValues, actions: DocumentActions) {
+private fun PageList(
+    pages: List<Page>,
+    hits: List<Hit>,
+    currentHit: Int,
+    list: LazyListState,
+    padding: PaddingValues,
+    actions: DocumentActions,
+) {
     LazyColumn(
         state = list,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            start = 24.dp,
-            end = 24.dp,
+            start = PageMargin,
+            end = PageMargin,
             top = padding.calculateTopPadding() + 12.dp,
             bottom = padding.calculateBottomPadding() + 24.dp,
         ),
@@ -317,7 +354,7 @@ private fun PageList(pages: List<Page>, list: LazyListState, padding: PaddingVal
     ) {
         itemsIndexed(pages, key = { _, page -> page.id }) { index, page ->
             Column(
-                Modifier.animateItem().widthIn(max = 560.dp),
+                Modifier.animateItem().widthIn(max = MaxPageWidth),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 AsyncImage(
@@ -328,7 +365,14 @@ private fun PageList(pages: List<Page>, list: LazyListState, padding: PaddingVal
                         // The size is known before the image is read, so nothing jumps while scrolling.
                         .aspectRatio(page.width.toFloat() / page.height)
                         .dropShadow(RectangleShape, Shadow(radius = 14.dp, color = Color.Black, alpha = .14f))
-                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .clickable(onClickLabel = stringResource(R.string.page_open)) { actions.onOpenPage(page.id) }
+                        .drawWithContent {
+                            drawContent()
+                            val (current, others) = hits.withIndex().filter { it.value.pageIndex == index }.partition { it.index == currentHit }
+                            drawMarks(others.flatMap { it.value.places }, Highlighter)
+                            drawMarks(current.flatMap { it.value.places }, CurrentHit)
+                        },
                 )
                 PageBar(index + 1, page.id, actions)
             }
@@ -375,6 +419,10 @@ private fun PageBar(number: Int, pageId: String, actions: DocumentActions) {
             ButtonLabel(UiR.drawable.ic_auto_fix_high, stringResource(R.string.document_enhance))
         }
         Menu(stringResource(R.string.document_page_more, number)) { close ->
+            MenuItem(R.string.page_text, UiR.drawable.ic_article) {
+                close()
+                actions.onOpenPage(pageId)
+            }
             MenuItem(R.string.document_retake, UiR.drawable.ic_photo_camera) {
                 close()
                 actions.onRetakePage(pageId)
@@ -416,4 +464,7 @@ private fun Actions(isExporting: Boolean, onAddPage: () -> Unit, onShare: () -> 
 }
 
 private val ButtonPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)
+internal val PageMargin = 24.dp
+internal val MaxPageWidth = 560.dp
+private val CurrentHit = Color(0xFFFFB36B)
 private const val FADE_MS = 180

@@ -70,7 +70,11 @@ import com.capsopasme.scanner.core.model.Folder
 import com.capsopasme.scanner.core.ui.R as UiR
 
 @Composable
-internal fun LibraryScreen(onScan: (folderId: String?) -> Unit, onOpen: (String) -> Unit, onManageLabels: () -> Unit) {
+internal fun LibraryScreen(
+    onScan: (folderId: String?) -> Unit,
+    onOpen: (documentId: String, query: String?) -> Unit,
+    onManageLabels: () -> Unit,
+) {
     val viewModel = hiltViewModel<LibraryViewModel>()
     val state by viewModel.state.collectAsStateWithLifecycle()
     val undoable by viewModel.undoable.collectAsStateWithLifecycle()
@@ -84,7 +88,7 @@ internal fun LibraryScreen(onScan: (folderId: String?) -> Unit, onOpen: (String)
         val result = (import as? ImportState.Finished)?.result ?: return@LaunchedEffect
         if (result.failed == 0) {
             viewModel.onImportHandled()
-            result.documentId?.let { currentOnOpen(it) }
+            result.documentId?.let { currentOnOpen(it, null) }
         }
     }
     LibraryContent(
@@ -103,7 +107,8 @@ internal fun LibraryScreen(onScan: (folderId: String?) -> Unit, onOpen: (String)
                         .build(),
                 )
             },
-            onOpen = onOpen,
+            // Only words that are on the pages can be shown there.
+            onOpen = { id -> onOpen(id, state.filter.query.takeIf { id in state.excerpts }) },
             onToggleFolder = viewModel::toggleFolder,
             onToggleTag = viewModel::toggleTag,
             onClearFilter = viewModel::clearFilter,
@@ -125,7 +130,7 @@ internal fun LibraryScreen(onScan: (folderId: String?) -> Unit, onOpen: (String)
     (import as? ImportState.Finished)?.result?.takeIf { it.failed > 0 }?.let { result ->
         val close = {
             viewModel.onImportHandled()
-            result.documentId?.let(onOpen)
+            result.documentId?.let { onOpen(it, null) }
             Unit
         }
         AlertDialog(
@@ -207,10 +212,21 @@ internal fun LibraryContent(
                     LibraryHeader(state, query, SCREEN_MARGIN, actions)
                 }
             }
+            if (state.filter.query.isNotBlank() && state.unreadCount > 0) {
+                item(key = "unread", span = { GridItemSpan(maxLineSpan) }) {
+                    Text(
+                        pluralStringResource(R.plurals.library_unread, state.unreadCount, state.unreadCount),
+                        Modifier.animateItem().padding(bottom = 16.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             items(state.documents.orEmpty(), key = DocumentSummary::id) { document ->
                 DocumentCard(
                     document,
                     query = state.filter.query,
+                    excerpt = state.excerpts[document.id],
                     isSelecting = isSelecting,
                     isSelected = document in state.selection,
                     onOpen = { actions.onOpen(document.id) },

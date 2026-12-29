@@ -35,7 +35,7 @@
   </plurals>
 
   <string name="library_scan_to">Scan to “%1$s”</string>
-  <string name="library_search">Search titles, folders and tags</string>
+  <string name="library_search">Search titles, text and tags</string>
   <string name="library_search_clear">Clear search</string>
   <string name="library_nothing_title">No matching documents</string>
   <string name="library_nothing_text">Try fewer or shorter words, or other folders and tags.</string>
@@ -87,4 +87,19 @@
     <item quantity="one">Deleted %1$d document</item>
     <item quantity="other">Deleted %1$d documents</item>
   </plurals>
+
+  <!-- Page number, then a part of its text -->
+  <string name="library_excerpt">p. %1$d: %2$s</string>
+  <plurals name="library_unread">
+    <item quantity="one">The text on %1$d page is still being read.</item>
+    <item quantity="other">The text on %1$d pages is still being read.</item>
+  </plurals>
+  <string name="document_copy">Copy all text</string>
+  <string name="page_open">Open page</string>
+  <string name="page_text">Text</string>
+  <!-- What was searched for, then the number of the current place and how many there are -->
+  <string name="find_position">“%1$s” · %2$d of %3$d</string>
+  <string name="find_previous">Previous match</string>
+  <string name="find_next">Next match</string>
+  <string name="find_close">Stop showing matches</string>
 </resources>

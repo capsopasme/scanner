@@ -55,6 +55,12 @@ internal interface DataModule {
     fun deletions(implementation: DefaultDeletions): Deletions
 
     @Binds
+    fun pageTexts(implementation: DefaultPageTexts): PageTexts
+
+    @Binds
+    fun warmth(implementation: ThermalWarmth): Warmth
+
+    @Binds
     fun undoTime(implementation: AccessibleUndoTime): UndoTime
 
     @Binds
@@ -86,6 +92,9 @@ internal interface DataModule {
 
         @Provides
         fun deletionDao(database: ScannerDatabase): DeletionDao = database.deletions()
+
+        @Provides
+        fun pageTextDao(database: ScannerDatabase): PageTextDao = database.texts()
 
         @Provides
         @Singleton

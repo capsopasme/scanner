@@ -27,6 +27,13 @@ class ScannerNavigationTest {
     }
 
     @Test
+    fun `an added page returns to a document that was found by a search`() {
+        val stack = stack(LibraryKey, DocumentKey("a", query = "rent"), ScanKey("a"))
+        stack.showSaved("a")
+        assertThat(stack.toList()).containsExactly(LibraryKey, DocumentKey("a", query = "rent")).inOrder()
+    }
+
+    @Test
     fun `a page without an outline opens in the editor, above its document`() {
         val stack = stack(LibraryKey, ScanKey())
         stack.showSaved("a", reviewPageId = "p")

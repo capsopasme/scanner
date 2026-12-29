@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="reader_page">Page %1$d of %2$d</string>
+  <string name="reader_back">Back</string>
+  <string name="reader_show_text">Show as text</string>
+  <string name="reader_show_page">Show page</string>
+  <string name="reader_reading">Reading the text…</string>
+  <string name="reader_no_text">No text was found on this page.</string>
+  <string name="reader_hint">Hold a word to select text.</string>
+  <string name="reader_copy">Copy</string>
+  <string name="reader_copy_all">Copy text</string>
+  <string name="reader_select_all">Select all</string>
+  <string name="reader_share">Share</string>
+  <string name="reader_selection_start">Start of the selection</string>
+  <string name="reader_selection_end">End of the selection</string>
+</resources>

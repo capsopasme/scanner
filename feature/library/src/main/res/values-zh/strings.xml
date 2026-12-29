@@ -32,7 +32,7 @@
   </plurals>
 
   <string name="library_scan_to">扫描到“%1$s”</string>
-  <string name="library_search">搜索标题、文件夹和标签</string>
+  <string name="library_search">搜索标题、正文和标签</string>
   <string name="library_search_clear">清除搜索</string>
   <string name="library_nothing_title">没有匹配的文档</string>
   <string name="library_nothing_text">试试更少或更短的关键词，或者换一个文件夹或标签。</string>
@@ -81,4 +81,16 @@
   <plurals name="deleted_documents">
     <item quantity="other">已删除 %1$d 份文档</item>
   </plurals>
+
+  <string name="library_excerpt">第 %1$d 页：%2$s</string>
+  <plurals name="library_unread">
+    <item quantity="other">还有 %1$d 页的文字正在识别。</item>
+  </plurals>
+  <string name="document_copy">复制全部文字</string>
+  <string name="page_open">打开页面</string>
+  <string name="page_text">文字</string>
+  <string name="find_position">“%1$s” · %2$d/%3$d</string>
+  <string name="find_previous">上一处</string>
+  <string name="find_next">下一处</string>
+  <string name="find_close">关闭查找结果</string>
 </resources>

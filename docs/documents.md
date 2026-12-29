@@ -7,9 +7,8 @@ Names are unique regardless of case, and making one that exists already returns 
 While a folder is chosen in the library, new scans and imports go into it. The scan button says so.
 
 ## Search
-All words must be found somewhere in the title, the folder's name or the tags; parts of words count, so Chinese
-needs no word boundaries. Accents, capitals and full-width letters make no difference. This runs in memory on the
-list that is on the screen anyway.
+All words must be found somewhere: in the title, the folder's name, the tags or the text of the pages. See
+[text.md](text.md). Tapping a result goes to the place on the page.
 
 ## Order of pages
 Pages have a position within their document. Dragging changes a local copy of the order, which is saved once when

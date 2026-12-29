@@ -51,7 +51,7 @@ class PagePreviewTest {
     @Test
     fun whatIsShownIsWhatIsSaved() = runBlocking {
         val preview = open()
-        val processor = DefaultPageProcessor(CornerModel(VisionTestEnvironment::openModel), photos)
+        val processor = DefaultPageProcessor(CornerModel { VisionTestEnvironment.openModel() }, photos, VisionTestEnvironment.textModels)
         for (look in PageFilter.entries.map { PageLook(it) } + PageLook(PageFilter.Magic, brightness = -30, contrast = 40)) {
             val output = PageOutput(File(folder, "page.jpg"), File(folder, "page.png"))
             processor.render(photo, output, PageEdit(shot.outline, look = look))

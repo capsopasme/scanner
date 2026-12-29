@@ -5,4 +5,6 @@
   <string name="filter_no_shadow">No shadows</string>
   <string name="filter_grayscale">Grayscale</string>
   <string name="filter_black_white">B&amp;W</string>
+  <string name="text_copied">Copied</string>
+  <string name="text_too_long">This is too long to copy at once</string>
 </resources>

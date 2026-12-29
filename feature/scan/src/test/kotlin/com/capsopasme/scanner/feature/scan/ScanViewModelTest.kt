@@ -5,16 +5,19 @@ import android.net.Uri
 import androidx.camera.core.SurfaceRequest
 import androidx.lifecycle.LifecycleOwner
 import com.capsopasme.scanner.core.data.DocumentRepository
+import com.capsopasme.scanner.core.data.PageTexts
 import com.capsopasme.scanner.core.data.SavedPage
 import com.capsopasme.scanner.core.data.ScanOptions
 import com.capsopasme.scanner.core.data.ScanPreferences
 import com.capsopasme.scanner.core.data.ScanSession
+import com.capsopasme.scanner.core.data.TextMatches
 import com.capsopasme.scanner.core.model.Document
 import com.capsopasme.scanner.core.model.DocumentSummary
 import com.capsopasme.scanner.core.model.Page
 import com.capsopasme.scanner.core.model.PageEdit
 import com.capsopasme.scanner.core.model.PageFilter
 import com.capsopasme.scanner.core.model.PageLook
+import com.capsopasme.scanner.core.model.PageText
 import com.capsopasme.scanner.core.model.Quad
 import com.google.common.truth.Truth.assertThat
 import java.io.File
@@ -43,6 +46,7 @@ class ScanViewModelTest {
     private val camera = FakeCamera()
     private val repository = FakeRepository()
     private val preferences = FakePreferences()
+    private val texts = FakeTexts()
     private val open = ScanCamera.Features(hasTorch = true, isTorchOn = false)
     private val still = AutoShutter.State(progress = 1f)
 
@@ -55,7 +59,7 @@ class ScanViewModelTest {
     private fun viewModel(key: ScanKey = ScanKey(), auto: Boolean = false, batch: Boolean = false): ScanViewModel {
         preferences.options.value = ScanOptions(auto, batch)
         camera.features.value = open
-        return ScanViewModel(key, camera, repository, preferences).apply { setInFront(true) }
+        return ScanViewModel(key, camera, repository, preferences, texts).apply { setInFront(true) }
     }
 
     private val ScanViewModel.now get() = state.value
@@ -69,6 +73,14 @@ class ScanViewModelTest {
         camera.features.value = open
         viewModel.capture()
         assertThat(camera.photos).isEqualTo(1)
+    }
+
+    @Test
+    fun `no text is read while the camera is open`() = runTest {
+        val viewModel = viewModel()
+        assertThat(texts.isHeld).isTrue()
+        viewModel.setInFront(false)
+        assertThat(texts.isHeld).isFalse()
     }
 
     @Test
@@ -319,6 +331,17 @@ class ScanViewModelTest {
         }
 
         override fun close() = Unit
+    }
+
+    private class FakeTexts : PageTexts {
+        var isHeld = false
+        override val unreadCount: Flow<Int> = emptyFlow()
+        override fun ofDocument(documentId: String): Flow<Map<String, PageText>> = emptyFlow()
+        override fun find(words: List<String>): Flow<TextMatches> = emptyFlow()
+        override fun setCameraOpen(isOpen: Boolean) {
+            isHeld = isOpen
+        }
+        override suspend fun keepReading() = Unit
     }
 
     private class FakePreferences : ScanPreferences {

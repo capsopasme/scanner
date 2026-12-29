@@ -1,5 +1,6 @@
 package com.capsopasme.scanner.feature.library
 
+import com.capsopasme.scanner.core.data.TextMatches
 import com.capsopasme.scanner.core.model.DocumentSummary
 import com.capsopasme.scanner.core.model.Folder
 import com.capsopasme.scanner.core.model.Tag
@@ -69,10 +70,20 @@ class DocumentSearchTest {
     }
 
     @Test
+    fun wordsCanBeOnThePages() {
+        val onPages = TextMatches(mapOf("tenant" to setOf("Rental agreement", "Résumé"), "agreement" to emptySet()))
+        fun find(query: String) = documents.matching(DocumentFilter(query), onPages).map { it.title }
+        assertThat(find("tenant")).containsExactly("Rental agreement", "Résumé").inOrder()
+        assertThat(find("tenant agreement")).containsExactly("Rental agreement")
+        assertThat(find("tenant taxes")).isEmpty()
+    }
+
+    @Test
     fun whatMatchedIsHighlighted() {
         // The "re" in "agree" is part of a longer match.
         assertThat(highlights("Rental agreement", "RE agree")).containsExactly(0..1, 7..11).inOrder()
         assertThat(highlights("租房合同", "合同")).containsExactly(2..3)
+        assertThat(highlights("Résumé ＡＢＣ", "resume abc")).containsExactly(0..5, 7..9).inOrder()
         assertThat(highlights("Receipt", "")).isEmpty()
     }
 

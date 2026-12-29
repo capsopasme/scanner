@@ -41,13 +41,18 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import com.capsopasme.scanner.core.data.Deletion
+import com.capsopasme.scanner.core.data.Excerpt
 import com.capsopasme.scanner.core.model.Document
 import com.capsopasme.scanner.core.model.DocumentSummary
 import com.capsopasme.scanner.core.model.Folder
+import com.capsopasme.scanner.core.model.NormPoint
 import com.capsopasme.scanner.core.model.Page
 import com.capsopasme.scanner.core.model.PageEdit
+import com.capsopasme.scanner.core.model.PageText
 import com.capsopasme.scanner.core.model.Quad
 import com.capsopasme.scanner.core.model.Tag
+import com.capsopasme.scanner.core.model.TextLine
+import com.capsopasme.scanner.core.model.searchWords
 import com.capsopasme.scanner.core.ui.ScannerTheme
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -127,7 +132,23 @@ class LibraryScreenshotTest {
         actions: DocumentActions = DocumentActions(),
         isExporting: Boolean = false,
         undoable: Deletion? = null,
-    ) = DocumentContent(document, folders, tags, isExporting, undoable, actions)
+        texts: Map<String, PageText> = emptyMap(),
+        query: String? = null,
+    ) = DocumentContent(
+        DocumentUiState(
+            document, folders, tags, export = if (isExporting) ExportState.Running else ExportState.Idle, texts = texts, query = query,
+            hits = findInDocument(document.pages, texts, searchWords(query.orEmpty())),
+        ),
+        undoable, actions,
+    )
+
+    /** A line at the height where the drawn pages have one. */
+    private fun text(vararg lines: Pair<Float, String>) = PageText(
+        lines.map { (y, text) ->
+            val box = Quad(NormPoint(.1f, y), NormPoint(.9f, y), NormPoint(.9f, y + .02f), NormPoint(.1f, y + .02f))
+            TextLine(text, box, List(text.length + 1) { it / text.length.toFloat() })
+        },
+    )
 
     private val folders = listOf(Folder("f1", "Apartment"), Folder("f2", "Taxes"))
     private val tags = listOf(Tag("t1", "2026"), Tag("t2", "receipt"), Tag("t3", "to sign"))
@@ -572,5 +593,71 @@ class LibraryScreenshotTest {
         compose.onNodeWithTag("overview").assertDoesNotExist()
         compose.onNodeWithContentDescription("Page 5 of 12").assertIsDisplayed()
         compose.onNodeWithText("5").assertIsDisplayed()
+    }
+
+    @Test
+    fun resultsShowWhereTheTextWasFound() {
+        val documents = sorted().take(3)
+        val filter = DocumentFilter("rent")
+        val excerpts = mapOf(
+            "0" to Excerpt("p", 2, "…the monthly rent is 1250 euros, due on the first of each month…"),
+            "2" to Excerpt("q", 11, "Car Rental, 3 days"),
+        )
+        val opened = mutableListOf<String>()
+        shoot("library_text_search") {
+            Library(
+                LibraryUiState(documents, documents.size, folders, tags, filter, excerpts = excerpts, unreadCount = 4),
+                LibraryActions(onOpen = { opened += it }),
+            )
+        }
+        compose.onNodeWithText("p. 11: Car Rental, 3 days").performClick()
+        assertThat(opened).containsExactly("2")
+        compose.onNodeWithText("The text on 4 pages is still being read.").assertExists()
+    }
+
+    @Test
+    fun matchesAreShownInTheDocumentOneAfterTheOther() {
+        val texts = mapOf(
+            "0" to text(.2f to "nothing of interest"),
+            "1" to text(.16f to "The rent is due", .75f to "without RENT or"),
+            "2" to text(.4f to "current"),
+        )
+        val used = mutableListOf<String>()
+        shoot("document_matches") {
+            Document(
+                document("Lease"), DocumentActions(onOpenPage = { used += "open $it" }, onCloseSearch = { used += "close" }),
+                texts = texts, query = "rent",
+            )
+        }
+        compose.onNodeWithText("“rent” · 1 of 3").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Page 2 of 3").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Next match").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("“rent” · 2 of 3").assertIsDisplayed()
+        compose.onRoot().captureRoboImage("${System.getProperty("roborazzi.output.dir")}/document_second_match.png")
+        repeat(2) { compose.onNodeWithContentDescription("Next match").performClick() }
+        compose.onNodeWithText("“rent” · 1 of 3").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Previous match").performClick()
+        compose.onNodeWithText("“rent” · 3 of 3").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Page 3 of 3").assertIsDisplayed().performClick()
+        compose.onNodeWithContentDescription("Stop showing matches").performClick()
+        assertThat(used).containsExactly("open 2", "close").inOrder()
+    }
+
+    @Test
+    fun allTextIsCopiedInTheOrderOfThePages() {
+        val copied = mutableListOf<Pair<String, Int>>()
+        val document = document("Lease", pageCount = 4)
+        compose.setContent {
+            ScannerTheme {
+                Document(
+                    document, DocumentActions(onCopyText = { text, unread -> copied += text to unread }),
+                    texts = mapOf("2" to text(.1f to "c", .2f to "d"), "0" to text(.1f to "a"), "1" to PageText.Empty),
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("More options").performClick()
+        compose.onNodeWithText("Copy all text").performClick()
+        assertThat(copied).containsExactly("a\n\nc\nd" to 1)
     }
 }

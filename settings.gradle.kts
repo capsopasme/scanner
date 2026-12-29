@@ -29,4 +29,5 @@ include(
     ":feature:scan",
     ":feature:editor",
     ":feature:library",
+    ":feature:reader",
 )

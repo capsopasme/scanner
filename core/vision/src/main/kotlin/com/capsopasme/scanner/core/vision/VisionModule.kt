@@ -23,6 +23,9 @@ internal interface VisionModule {
     fun pageProcessor(implementation: DefaultPageProcessor): PageProcessor
 
     @Binds
+    fun textRecognizer(implementation: DefaultTextRecognizer): TextRecognizer
+
+    @Binds
     fun pagePreviews(implementation: DefaultPagePreviews): PagePreviews
 
     @Binds
@@ -32,6 +35,10 @@ internal interface VisionModule {
         @Provides
         @Singleton
         fun cornerModel(@ApplicationContext context: Context) = CornerModel { context.assets.open(CornerModel.ASSET) }
+
+        @Provides
+        @Singleton
+        fun textModels(@ApplicationContext context: Context) = TextModels { context.assets.open(it) }
 
         @Provides
         @VisionDispatcher

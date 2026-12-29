@@ -44,6 +44,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.capsopasme.scanner.core.data.Excerpt
 import com.capsopasme.scanner.core.model.DocumentSummary
 import com.capsopasme.scanner.core.ui.R as UiR
 import com.capsopasme.scanner.core.ui.drawPageOutline
@@ -52,6 +53,7 @@ import com.capsopasme.scanner.core.ui.drawPageOutline
 internal fun DocumentCard(
     document: DocumentSummary,
     query: String,
+    excerpt: Excerpt?,
     isSelecting: Boolean,
     isSelected: Boolean,
     onOpen: () -> Unit,
@@ -105,6 +107,16 @@ internal fun DocumentCard(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 2.dp),
         )
+        if (excerpt != null) {
+            Text(
+                highlighted(stringResource(R.string.library_excerpt, excerpt.pageNumber, excerpt.text), query),
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurface,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
+        }
         labelLine(document.folder, document.tags)?.let {
             Text(
                 highlighted(it, query),

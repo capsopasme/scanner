@@ -34,7 +34,8 @@ data class ProcessedPage(val page: RenderedPage, val outlineFound: Boolean)
 /** Turns photos into flat, clean pages. */
 interface PageProcessor {
     /**
-     * Finds the page in [photo], flattens and straightens it, and writes it to [output].
+     * Finds the page in [photo], flattens it, turns it so that its text is upright and level, and writes it to
+     * [output].
      *
      * When no page stands out in the photo, [fallback] is used, and the whole photo if that is null.
      *
@@ -62,7 +63,9 @@ interface PageProcessor {
 internal class DefaultPageProcessor @Inject constructor(
     private val model: CornerModel,
     private val photos: PhotoOpener,
+    text: TextModels,
 ) : PageProcessor {
+    private val orientation = PageOrientation(text)
     private val finder = OutlineFinder(OutlineFinder.Profile.Still)
 
     override suspend fun process(photo: File, output: PageOutput, fallback: Quad?, look: PageLook): ProcessedPage =
@@ -70,19 +73,22 @@ internal class DefaultPageProcessor @Inject constructor(
             val found = findOutline(opened.image)
             currentCoroutineContext().ensureActive()
             val edit = PageEdit(found ?: fallback ?: Quad.Full, look = look)
-            ProcessedPage(renderTo(output, opened, edit, straighten = true), found != null)
+            ProcessedPage(renderTo(output, opened, edit, Straighten.TextUpright), found != null)
         }
 
     override suspend fun render(photo: File, output: PageOutput, edit: PageEdit, straighten: Boolean): RenderedPage =
-        photos.open(photo) { opened -> renderTo(output, opened, edit, straighten) }
+        photos.open(photo) { opened -> renderTo(output, opened, edit, if (straighten) Straighten.Tilt else Straighten.No) }
 
     override suspend fun findOutline(photo: File): Quad? = photos.open(photo) { opened -> findOutline(opened.image) }
 
+    private enum class Straighten { No, Tilt, TextUpright }
+
     private suspend fun MatScope.renderTo(
-        output: PageOutput, photo: OpenPhoto, requested: PageEdit, straighten: Boolean,
+        output: PageOutput, photo: OpenPhoto, requested: PageEdit, straighten: Straighten,
     ): RenderedPage {
         val flat = PageGeometry.size(requested.outline, photo.image.cols(), photo.image.rows(), photo.focalLength35mm)
-        val edit = if (straighten) requested.copy(tilt = findTilt(photo.image, requested.outline, flat)) else requested
+        val edit = if (straighten == Straighten.No) requested else straightened(photo.image, requested, flat, straighten)
+        currentCoroutineContext().ensureActive()
         val page = own(PageWarp.flatten(photo.image, edit, flat))
         release(photo.image)
         currentCoroutineContext().ensureActive()
@@ -96,14 +102,26 @@ internal class DefaultPageProcessor @Inject constructor(
         return RenderedPage(edit, PageWarp.turned(flat, edit))
     }
 
-    /** How far to turn the page so that its text is level, or 0 when it is, or when there is any doubt. */
-    private fun findTilt(photo: Mat, outline: Quad, flat: PageSize): Float = matScope {
-        val shrink = minOf(1.0, TextSkew.LONG_SIDE / maxOf(flat.width, flat.height).toDouble())
+    private fun straightened(photo: Mat, edit: PageEdit, flat: PageSize, how: Straighten): PageEdit {
+        val tilt = preview(photo, edit.outline, flat, TextSkew.LONG_SIDE, ::tilt)
+        if (how == Straighten.Tilt) return edit.copy(tilt = tilt)
+        val quarterTurns = preview(photo, edit.outline, flat, PageOrientation.LONG_SIDE, orientation::quarterTurns)
+        return edit.copy(tilt = tilt, quarterTurns = quarterTurns)
+    }
+
+    /** Hands a small copy of the flat page to [look]. */
+    private fun <R> preview(photo: Mat, outline: Quad, flat: PageSize, longSide: Int, look: (Mat) -> R): R = matScope {
+        val shrink = minOf(1.0, longSide / maxOf(flat.width, flat.height).toDouble())
         val small = mat()
         resize(photo, small, shrink)
         val size = PageSize((flat.width * shrink).roundToInt(), (flat.height * shrink).roundToInt())
-        val estimate = TextSkew.estimate(own(PageWarp.flatten(small, PageEdit(outline), size)))
-        if (estimate == null || estimate.confidence < TextSkew.CERTAIN || abs(estimate.tilt) < TextSkew.WORTH_TURNING) {
+        look(own(PageWarp.flatten(small, PageEdit(outline), size)))
+    }
+
+    /** How far to turn the page so that its text is level, or 0 when it is, or when there is any doubt. */
+    private fun tilt(page: Mat): Float {
+        val estimate = TextSkew.estimate(page)
+        return if (estimate == null || estimate.confidence < TextSkew.CERTAIN || abs(estimate.tilt) < TextSkew.WORTH_TURNING) {
             0f
         } else {
             estimate.tilt

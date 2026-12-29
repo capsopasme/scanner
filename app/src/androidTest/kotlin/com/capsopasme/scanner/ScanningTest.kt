@@ -1,8 +1,12 @@
 package com.capsopasme.scanner
 
 import android.Manifest
+import android.content.ClipboardManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
@@ -26,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.unit.dp
 import androidx.exifinterface.media.ExifInterface
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -40,6 +45,7 @@ import dagger.hilt.android.EntryPointAccessors
 import java.io.File
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Before
 import org.junit.Rule
@@ -301,6 +307,63 @@ class ScanningTest {
         assertThat(pages().map { it.id }).isEqualTo(after)
         assertThat(pages().all { it.image.exists() && it.original.exists() }).isTrue()
         assertThat(runBlocking { access.repository().documents.first().single().folder?.name }).isEqualTo("Apartment")
+    }
+
+    @Test
+    fun textIsReadFoundAndCopied() {
+        val folder = File(instrumentation.targetContext.cacheDir, "text-test").apply { mkdirs() }
+        val picture = Bitmap.createBitmap(1240, 1754, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.rgb(250, 250, 247)) }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.rgb(30, 30, 35)
+            textSize = 54f
+        }
+        val lines = listOf("租房合同", "甲方每月支付租金一千二百元。", "The deposit is refunded in May.")
+        lines.forEachIndexed { i, line -> Canvas(picture).drawText(line, 130f, 320f + i * 140, paint) }
+        // Photographed upside down.
+        val photo = File(folder, "page.png")
+        val turned = Bitmap.createBitmap(picture, 0, 0, 1240, 1754, Matrix().apply { setRotate(180f) }, true)
+        photo.outputStream().use { turned.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        runBlocking { access.repository().startSession(null).importAll(listOf(Uri.fromFile(photo)), PageFilter.Magic) {} }
+        folder.deleteRecursively()
+        val page = pages().single()
+        assertThat(page.edit.quarterTurns).isEqualTo(2)
+
+        // Read in the background.
+        val text = runBlocking {
+            withTimeout(CAMERA_TIMEOUT_MS) { access.texts().ofDocument(page.documentId).first { it.isNotEmpty() } }.getValue(page.id)
+        }
+        assertThat(text.lines.map { it.text }).isEqualTo(lines)
+
+        // Found by a word in the middle of a sentence.
+        val search = hasSetTextAction()
+        compose.waitUntilExactlyOneExists(search, CAMERA_TIMEOUT_MS)
+        compose.onNode(search).performTextInput("租金 deposit")
+        val excerpt = hasText("p. 1:", substring = true)
+        compose.waitUntilExactlyOneExists(excerpt, CAMERA_TIMEOUT_MS)
+        screenshot("text-search")
+        compose.onNode(excerpt).performClick()
+        compose.waitUntilExactlyOneExists(hasText("“租金 deposit” · 1 of 2"), CAMERA_TIMEOUT_MS)
+        screenshot("text-matches")
+
+        // Selected on the page.
+        compose.onNodeWithContentDescription("Page 1 of 1").performClick()
+        compose.waitUntilExactlyOneExists(hasText("Copy text"), CAMERA_TIMEOUT_MS)
+        compose.waitForIdle()
+        val place = text.find(listOf("deposit")).single().single()
+        compose.onNodeWithTag("page").performTouchInput {
+            val fit = minOf((width - 32.dp.toPx()) / page.width, (height - 16.dp.toPx()) / page.height)
+            val x = (place.topLeft.x + place.bottomRight.x) / 2 - .5f
+            val y = (place.topLeft.y + place.bottomRight.y) / 2 - .5f
+            longClick(Offset(centerX + x * page.width * fit, centerY + y * page.height * fit))
+        }
+        compose.waitUntilExactlyOneExists(hasText("Copy"), CAMERA_TIMEOUT_MS)
+        screenshot("text-selection")
+        compose.onNodeWithText("Copy").performClick()
+        compose.waitForIdle()
+        compose.runOnUiThread {
+            val clipboard = compose.activity.getSystemService(ClipboardManager::class.java)
+            assertThat(clipboard.primaryClip!!.getItemAt(0).text.toString()).isEqualTo("deposit")
+        }
     }
 
     @Test

@@ -216,7 +216,9 @@ class EnhancementTest {
     }
 
     private fun processor() =
-        DefaultPageProcessor(CornerModel(VisionTestEnvironment::openModel), PhotoOpener(Dispatchers.Default))
+        DefaultPageProcessor(
+            CornerModel { VisionTestEnvironment.openModel() }, PhotoOpener(Dispatchers.Default), VisionTestEnvironment.textModels,
+        )
 
     private fun output(name: String) = PageOutput(File(folder, "$name.jpg"), File(folder, "$name.png"))
 

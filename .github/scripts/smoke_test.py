@@ -43,6 +43,15 @@ def wait_for(label: str, seconds: int = 90):
     sys.exit(f"“{label}” never appeared")
 
 
+def wait_for_any(*labels: str, seconds: int = 90):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if any(find(label) for label in labels):
+            return
+        time.sleep(1)
+    sys.exit(f"None of {labels} appeared")
+
+
 def tap(label: str):
     x, y = wait_for(label)
     adb("shell", "input", "tap", str(x), str(y))
@@ -108,12 +117,18 @@ def main():
         time.sleep(1)
         screenshot(output, "release-tags")
         adb("shell", "input", "keyevent", "BACK")
-        wait_for("Page 1 of 1")
+        tap("Page 1 of 1")
+        # Blocks are no text, but it takes both networks to say so.
+        wait_for_any("No text was found on this page.", "Copy text")
+        screenshot(output, "release-reader")
+        adb("shell", "input", "keyevent", "BACK")
         tap("Share PDF")
         time.sleep(5)
         screenshot(output, "release-share")
         if "ViewModel" in adb("logcat", "-d", "-s", "ScanViewModel:W", "DocumentViewModel:W", "CropViewModel:W", "EnhanceViewModel:W"):
             sys.exit("The app logged a failure")
+        if "could not be read" in adb("logcat", "-d", "-s", "PageTexts:W"):
+            sys.exit("The text of a page could not be read")
         if "Skipped a frame" in adb("logcat", "-d", "-s", "LiveOutlineDetector:W"):
             sys.exit("Live detection failed on some frames")
     except SystemExit:
@@ -121,7 +136,7 @@ def main():
         raise
     finally:
         (output / "release-logcat.txt").write_text(adb("logcat", "-d", "-v", "time"))
-    print("The release build scans, crops, enhances, tags and shares.")
+    print("The release build scans, crops, enhances, tags, reads and shares.")
 
 
 if __name__ == "__main__":

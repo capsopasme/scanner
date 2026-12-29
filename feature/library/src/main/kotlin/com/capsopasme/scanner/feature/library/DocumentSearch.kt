@@ -1,10 +1,11 @@
 package com.capsopasme.scanner.feature.library
 
+import com.capsopasme.scanner.core.data.TextMatches
 import com.capsopasme.scanner.core.model.DocumentSummary
+import com.capsopasme.scanner.core.model.FoldedText
 import com.capsopasme.scanner.core.model.Label
+import com.capsopasme.scanner.core.model.searchWords
 import java.text.Collator
-import java.text.Normalizer
-import java.util.Locale
 
 /** Which documents are shown. */
 internal data class DocumentFilter(
@@ -17,39 +18,30 @@ internal data class DocumentFilter(
 }
 
 /**
- * Keeps documents that have every word of the query somewhere in their title, their folder's name or
- * their tags. Words may be parts of words, which is also what makes this work for Chinese.
+ * Keeps documents that have every word of the query somewhere: in their title, their folder's name, their
+ * tags, or in the text of their pages, as [texts] says. Words may be parts of words, which is also what
+ * makes this work for Chinese.
  */
-internal fun List<DocumentSummary>.matching(filter: DocumentFilter): List<DocumentSummary> {
+internal fun List<DocumentSummary>.matching(filter: DocumentFilter, texts: TextMatches = TextMatches()): List<DocumentSummary> {
     if (!filter.isActive) return this
-    val words = words(filter.query)
+    val words = searchWords(filter.query)
     return filter { document ->
         (filter.folderId == null || document.folder?.id == filter.folderId) &&
             document.tags.count { it.id in filter.tagIds } == filter.tagIds.size &&
-            (words.isEmpty() || searchable(document).let { text -> words.all(text::contains) })
+            (words.isEmpty() || document.has(words, texts))
     }
 }
 
-// Line breaks keep a word from matching across the end of one name and the start of the next.
-private fun searchable(document: DocumentSummary): String =
-    simplified((listOfNotNull(document.title, document.folder?.name) + document.tags.map { it.name }).joinToString("\n"))
-
-private fun words(query: String): List<String> = simplified(query).split(Regex("\\s+")).filter(String::isNotEmpty)
-
-/** Makes "Ｒésumé" and "resume" the same: no accents, no capitals, no full-width letters. */
-private fun simplified(text: String): String =
-    Normalizer.normalize(text, Normalizer.Form.NFKD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+private fun DocumentSummary.has(words: List<String>, texts: TextMatches): Boolean {
+    val names = (listOfNotNull(title, folder?.name) + tags.map { it.name }).map(::FoldedText)
+    return words.all { word -> names.any { word in it } || id in texts.documentsByWord[word].orEmpty() }
+}
 
 /** The parts of [text] to highlight for a query, in order and without overlaps. */
 internal fun highlights(text: String, query: String): List<IntRange> {
     val marked = BooleanArray(text.length)
-    for (word in query.split(Regex("\\s+")).filter(String::isNotEmpty)) {
-        var at = text.indexOf(word, ignoreCase = true)
-        while (at >= 0) {
-            marked.fill(true, at, at + word.length)
-            at = text.indexOf(word, at + word.length, ignoreCase = true)
-        }
-    }
+    val folded = FoldedText(text)
+    for (word in searchWords(query)) for (part in folded.find(word)) marked.fill(true, part.first, part.last + 1)
     val ranges = mutableListOf<IntRange>()
     var start = -1
     for (i in 0..text.length) {

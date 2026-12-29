@@ -10,14 +10,19 @@ import com.capsopasme.scanner.core.data.Deletion
 import com.capsopasme.scanner.core.data.Deletions
 import com.capsopasme.scanner.core.data.DocumentRepository
 import com.capsopasme.scanner.core.data.ImportResult
+import com.capsopasme.scanner.core.data.Excerpt
 import com.capsopasme.scanner.core.data.LabelRepository
+import com.capsopasme.scanner.core.data.PageTexts
 import com.capsopasme.scanner.core.data.ScanPreferences
+import com.capsopasme.scanner.core.data.TextMatches
 import com.capsopasme.scanner.core.data.importAll
 import com.capsopasme.scanner.core.model.DocumentSummary
 import com.capsopasme.scanner.core.model.Folder
 import com.capsopasme.scanner.core.model.Tag
+import com.capsopasme.scanner.core.model.searchWords
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -25,6 +30,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -44,6 +50,10 @@ internal data class LibraryUiState(
      * the change means that they are not shown any more.
      */
     val tagging: List<DocumentSummary>? = null,
+    /** Where the query was found in the text of pages, by the document's id. */
+    val excerpts: Map<String, Excerpt> = emptyMap(),
+    /** Pages that a search cannot look into yet. */
+    val unreadCount: Int = 0,
 )
 
 internal sealed interface ImportState {
@@ -57,6 +67,7 @@ internal class LibraryViewModel @Inject constructor(
     private val repository: DocumentRepository,
     private val labels: LabelRepository,
     private val deletions: Deletions,
+    private val texts: PageTexts,
     private val preferences: ScanPreferences,
 ) : ViewModel() {
     private data class Choice(
@@ -70,25 +81,30 @@ internal class LibraryViewModel @Inject constructor(
     val query = TextFieldState()
     private val choice = MutableStateFlow(Choice())
 
+    private data class Search(val query: String, val matches: TextMatches, val unreadCount: Int)
+
+    /** Changes only once the matches are there, so that nothing is said to be missing before it was looked for. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val search = snapshotFlow { query.text.toString() }.distinctUntilChanged().flatMapLatest { query ->
+        combine(texts.find(searchWords(query)), texts.unreadCount) { matches, unreadCount -> Search(query, matches, unreadCount) }
+    }
+
     val state: StateFlow<LibraryUiState> = combine(
-        repository.documents,
-        labels.folders,
-        labels.tags,
-        choice,
-        snapshotFlow { query.text.toString() }.distinctUntilChanged(),
-    ) { documents, folders, tags, choice, query ->
+        repository.documents, labels.folders, labels.tags, choice, search,
+    ) { documents, folders, tags, choice, (query, matches, unreadCount) ->
         val filter = DocumentFilter(
             query,
             // Labels may have been deleted since they were chosen.
             choice.folderId?.takeIf { id -> folders.any { it.id == id } },
             choice.tagIds.filterTo(mutableSetOf()) { id -> tags.any { it.id == id } },
         )
-        val shown = documents.matching(filter)
+        val shown = documents.matching(filter, matches)
         LibraryUiState(
             shown, documents.size, folders.inReadingOrder(), tags.inReadingOrder(), filter,
             // Only what can be seen is selected. Nothing out of sight may be deleted by mistake.
             shown.filter { it.id in choice.selectedIds },
             documents.filter { it.id in choice.taggingIds }.ifEmpty { null },
+            matches.excerpts, unreadCount,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_DELAY_MS), LibraryUiState())
 

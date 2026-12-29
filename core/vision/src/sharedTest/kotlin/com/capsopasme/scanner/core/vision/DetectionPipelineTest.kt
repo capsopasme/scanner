@@ -28,7 +28,7 @@ class DetectionPipelineTest {
     fun setUp() {
         VisionTestEnvironment.prepare()
         OpenCv.ensureLoaded()
-        model = CornerModel(VisionTestEnvironment::openModel)
+        model = CornerModel { VisionTestEnvironment.openModel() }
         folder = File(VisionTestEnvironment.temporaryFolder(), UUID.randomUUID().toString()).apply { mkdirs() }
     }
 
@@ -37,7 +37,7 @@ class DetectionPipelineTest {
         if (::folder.isInitialized) folder.deleteRecursively()
     }
 
-    private fun processor() = DefaultPageProcessor(model, PhotoOpener(Dispatchers.Default))
+    private fun processor() = DefaultPageProcessor(model, PhotoOpener(Dispatchers.Default), VisionTestEnvironment.textModels)
 
     private fun output(name: String = "page") = PageOutput(File(folder, "$name.jpg"), File(folder, "$name.png"))
 

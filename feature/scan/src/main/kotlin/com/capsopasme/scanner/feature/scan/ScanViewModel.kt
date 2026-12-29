@@ -8,6 +8,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.capsopasme.scanner.core.data.DocumentRepository
 import com.capsopasme.scanner.core.data.SavedPage
+import com.capsopasme.scanner.core.data.PageTexts
 import com.capsopasme.scanner.core.data.ScanOptions
 import com.capsopasme.scanner.core.data.ScanPreferences
 import com.capsopasme.scanner.core.data.importAll
@@ -82,6 +83,7 @@ internal class ScanViewModel @AssistedInject constructor(
     private val camera: ScanCamera,
     private val repository: DocumentRepository,
     private val preferences: ScanPreferences,
+    private val texts: PageTexts,
 ) : ViewModel(camera) {
     private data class Progress(
         val isUnavailable: Boolean = false,
@@ -165,7 +167,12 @@ internal class ScanViewModel @AssistedInject constructor(
     }
 
     /** False while something covers the viewfinder, such as the photo picker. */
-    fun setInFront(isInFront: Boolean) = progress.update { it.copy(isInFront = isInFront) }
+    fun setInFront(isInFront: Boolean) {
+        progress.update { it.copy(isInFront = isInFront) }
+        texts.setCameraOpen(isInFront)
+    }
+
+    override fun onCleared() = texts.setCameraOpen(false)
 
     fun toggleTorch() = camera.setTorch(!state.value.isTorchOn)
 

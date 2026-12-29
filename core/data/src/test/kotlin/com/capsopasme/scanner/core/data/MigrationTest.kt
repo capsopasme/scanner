@@ -13,6 +13,7 @@ import com.capsopasme.scanner.core.model.Quad
 import com.google.common.truth.Truth.assertThat
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Test
@@ -96,12 +97,27 @@ class MigrationTest {
             .isEqualTo(PageEdit(Quad.Full, 1, 1.5f, PageLook(PageFilter.BlackWhite, brightness = 10, contrast = -5)))
     }
 
-    private suspend fun open(name: String): Document {
+    @Test
+    fun `pages from version 4 are waiting to be read`() = runBlocking {
+        val name = create(
+            4,
+            "INSERT INTO folders VALUES ('f', 'Taxes')",
+            "INSERT INTO documents VALUES ('d', 'Invoice', 1000, 2000, 'f', NULL)",
+            "INSERT INTO pages VALUES ('p', 'd', 0, '0,0;1,0;1,1;0,1', 2970, 2100, 1000, 2, 'magic', 0, 0, 1, 0, NULL)",
+        )
+        val document = open(name) { database ->
+            assertThat(database.texts().unread().first()).containsExactly(UnreadPage("p", 2))
+        }
+        assertThat(document.folder?.name).isEqualTo("Taxes")
+    }
+
+    private suspend fun open(name: String, check: suspend (ScannerDatabase) -> Unit = {}): Document {
         val database = Room.databaseBuilder<ScannerDatabase>(context, name)
             .setDriver(BundledSQLiteDriver())
             .setQueryCoroutineContext(Dispatchers.IO)
             .build()
         return try {
+            check(database)
             database.documents().get("d")!!.toDocument(PageFiles(File("pages"), File("captures")))
         } finally {
             database.close()

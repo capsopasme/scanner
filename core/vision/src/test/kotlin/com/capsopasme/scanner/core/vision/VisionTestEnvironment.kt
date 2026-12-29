@@ -15,7 +15,10 @@ internal object VisionTestEnvironment {
         }
     }
 
-    fun openModel(): InputStream = File("src/main/assets/${CornerModel.ASSET}").inputStream()
+    fun openModel(asset: String = CornerModel.ASSET): InputStream = File("src/main/assets/$asset").inputStream()
+
+    /** Shared by all tests, because loading them takes time. */
+    val textModels by lazy { TextModels(::openModel) }
 
     fun temporaryFolder(): File = File(System.getProperty("java.io.tmpdir")!!)
 }

@@ -16,7 +16,7 @@ android {
     defaultConfig {
         applicationId = "com.capsopasme.scanner"
         versionCode = providers.environmentVariable("VERSION_CODE").map(String::toInt).getOrElse(1)
-        versionName = "0.4.0"
+        versionName = "0.5.0"
     }
 
     androidResources {
@@ -80,6 +80,7 @@ dependencies {
     implementation(projects.core.ui)
     implementation(projects.feature.editor)
     implementation(projects.feature.library)
+    implementation(projects.feature.reader)
     implementation(projects.feature.scan)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)

@@ -7,11 +7,14 @@ import androidx.compose.runtime.snapshots.Snapshot
 import com.capsopasme.scanner.core.data.Deletion
 import com.capsopasme.scanner.core.data.Deletions
 import com.capsopasme.scanner.core.data.DocumentRepository
+import com.capsopasme.scanner.core.data.Excerpt
 import com.capsopasme.scanner.core.data.LabelRepository
+import com.capsopasme.scanner.core.data.PageTexts
 import com.capsopasme.scanner.core.data.SavedPage
 import com.capsopasme.scanner.core.data.ScanOptions
 import com.capsopasme.scanner.core.data.ScanPreferences
 import com.capsopasme.scanner.core.data.ScanSession
+import com.capsopasme.scanner.core.data.TextMatches
 import com.capsopasme.scanner.core.model.Document
 import com.capsopasme.scanner.core.model.DocumentSummary
 import com.capsopasme.scanner.core.model.Folder
@@ -19,6 +22,7 @@ import com.capsopasme.scanner.core.model.Page
 import com.capsopasme.scanner.core.model.PageEdit
 import com.capsopasme.scanner.core.model.PageFilter
 import com.capsopasme.scanner.core.model.PageLook
+import com.capsopasme.scanner.core.model.PageText
 import com.capsopasme.scanner.core.model.Quad
 import com.capsopasme.scanner.core.model.Tag
 import com.google.common.truth.Truth.assertThat
@@ -28,8 +32,10 @@ import java.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -57,6 +63,7 @@ class LibraryViewModelTest {
     private val labels = FakeLabels()
     private val deletions = FakeDeletions()
     private val repository = FakeRepository()
+    private val texts = FakeTexts()
 
     @Before
     fun setUp() = Dispatchers.setMain(UnconfinedTestDispatcher())
@@ -67,7 +74,7 @@ class LibraryViewModelTest {
     private fun document(id: String, folder: Folder? = null, vararg tags: Tag) =
         DocumentSummary(id, id, Instant.EPOCH, Instant.EPOCH, 1, File(id), folder, tags.toList())
 
-    private fun TestScope.viewModel() = LibraryViewModel(repository, labels, deletions, FakePreferences()).also { viewModel ->
+    private fun TestScope.viewModel() = LibraryViewModel(repository, labels, deletions, texts, FakePreferences()).also { viewModel ->
         backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.state.collect {} }
     }
 
@@ -176,6 +183,36 @@ class LibraryViewModelTest {
         viewModel.import(listOf(Uri.EMPTY))
         assertThat(repository.target).isEqualTo("f2")
         assertThat((viewModel.import.value as ImportState.Finished).result.failed).isEqualTo(1)
+    }
+
+    @Test
+    fun `words can be in the text or in the names, and nothing is missing before it was looked for`() = runTest {
+        val lease = Excerpt("p", 1, "the rent")
+        texts.matches["rent"] = MutableStateFlow(TextMatches(mapOf("rent" to setOf("lease", "letter")), mapOf("lease" to lease)))
+        texts.matches["rent home"] = MutableStateFlow(TextMatches(mapOf("rent" to setOf("lease", "letter"), "home" to emptySet())))
+        texts.matches["slow"] = MutableSharedFlow()
+        val viewModel = viewModel()
+        viewModel.type("rent")
+        assertThat(viewModel.shown).containsExactly("lease", "letter").inOrder()
+        assertThat(viewModel.state.value.excerpts).containsExactly("lease", lease)
+        viewModel.type("rent home")
+        assertThat(viewModel.shown).containsExactly("lease") // By its folder's name.
+        viewModel.type("slow")
+        assertThat(viewModel.shown).containsExactly("lease")
+        assertThat(viewModel.state.value.filter.query).isEqualTo("rent home")
+        texts.unreadCount.value = 7
+        viewModel.type("")
+        assertThat(viewModel.shown).hasSize(4)
+        assertThat(viewModel.state.value.unreadCount).isEqualTo(7)
+    }
+
+    private class FakeTexts : PageTexts {
+        val matches = mutableMapOf<String, Flow<TextMatches>>()
+        override val unreadCount = MutableStateFlow(0)
+        override fun ofDocument(documentId: String): Flow<Map<String, PageText>> = emptyFlow()
+        override fun find(words: List<String>): Flow<TextMatches> = matches[words.joinToString(" ")] ?: flowOf(TextMatches())
+        override fun setCameraOpen(isOpen: Boolean) = Unit
+        override suspend fun keepReading() = Unit
     }
 
     private inner class FakeLabels : LabelRepository {

@@ -8,9 +8,9 @@ import kotlinx.serialization.Serializable
 @Serializable
 data object LibraryKey : NavKey
 
-/** One document and its pages. */
+/** One document and its pages. With a [query], it shows where that was found. */
 @Serializable
-data class DocumentKey(val documentId: String) : NavKey
+data class DocumentKey(val documentId: String, val query: String? = null) : NavKey
 
 /** Where folders and tags are renamed and deleted. */
 @Serializable
@@ -24,7 +24,8 @@ fun EntryProviderScope<NavKey>.libraryEntries(
     onRetake: (documentId: String, pageId: String) -> Unit,
     onAdjust: (pageId: String) -> Unit,
     onEnhance: (pageId: String) -> Unit,
-    onOpen: (documentId: String) -> Unit,
+    onOpen: (documentId: String, query: String?) -> Unit,
+    onOpenPage: (documentId: String, pageId: String, query: String?) -> Unit,
     onManageLabels: () -> Unit,
     onBack: () -> Unit,
 ) {
@@ -32,7 +33,8 @@ fun EntryProviderScope<NavKey>.libraryEntries(
     entry<LabelsKey> { LabelsScreen(onBack) }
     entry<DocumentKey> { key ->
         DocumentScreen(
-            key.documentId,
+            key,
+            onOpenPage = { pageId, query -> onOpenPage(key.documentId, pageId, query) },
             onAddPage = { onScan(key.documentId, null) },
             onRetake = { pageId -> onRetake(key.documentId, pageId) },
             onAdjust = onAdjust,
