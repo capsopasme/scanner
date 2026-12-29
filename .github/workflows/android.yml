@@ -140,5 +140,6 @@ jobs:
           path: |
             **/build/outputs/connected_android_test_additional_output/
             **/build/reports/androidTests/
+            **/build/outputs/androidTest-results/connected/**/logcat-*.txt
             app/build/outputs/smoke/
           retention-days: 14

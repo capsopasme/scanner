@@ -129,6 +129,28 @@ class ScanViewModelTest {
     }
 
     @Test
+    fun `a change of mode counts at once, however long it takes to save`() = runTest {
+        val viewModel = viewModel()
+        preferences.gate = CompletableDeferred()
+        viewModel.setBatch(true)
+        assertThat(viewModel.now.batch).isTrue()
+        viewModel.capture()
+        assertThat(viewModel.now.result).isNull()
+        assertThat(viewModel.now.canCapture).isTrue()
+        preferences.gate!!.complete(Unit)
+        assertThat(preferences.options.value.batch).isTrue()
+    }
+
+    @Test
+    fun `switching automatic photos off stops them at once`() = runTest {
+        val viewModel = viewModel(auto = true)
+        preferences.gate = CompletableDeferred()
+        viewModel.toggleAutoCapture()
+        camera.autoShutter.value = still
+        assertThat(camera.photos).isEqualTo(0)
+    }
+
+    @Test
     fun `finishing early waits for the first page and no longer`() = runTest {
         repository.gate = CompletableDeferred()
         val viewModel = viewModel(batch = true)
@@ -275,7 +297,9 @@ class ScanViewModelTest {
 
     private class FakePreferences : ScanPreferences {
         override val options = MutableStateFlow(ScanOptions())
+        var gate: CompletableDeferred<Unit>? = null
         override suspend fun update(change: (ScanOptions) -> ScanOptions) {
+            gate?.await()
             options.value = change(options.value)
         }
     }

@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -95,9 +96,11 @@ internal class ScanViewModel @AssistedInject constructor(
     private val session = repository.startSession(key.documentId)
     private val progress = MutableStateFlow(Progress(documentId = key.documentId))
 
-    /** Null until read. Nothing is taken automatically before the user's choice is known. */
-    private val options: StateFlow<ScanOptions?> =
-        preferences.options.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    /**
+     * Null until read. Nothing is taken automatically before the user's choice is known. A change counts
+     * from the moment of the tap, and is saved after that: the shutter may be pressed right away.
+     */
+    private val options = MutableStateFlow<ScanOptions?>(null)
 
     val surfaceRequest: StateFlow<SurfaceRequest?> get() = camera.surfaceRequest
     val outline: StateFlow<Quad?> get() = camera.outline
@@ -125,6 +128,7 @@ internal class ScanViewModel @AssistedInject constructor(
     }.stateIn(viewModelScope, SharingStarted.Eagerly, ScanUiState())
 
     init {
+        viewModelScope.launch { options.value = preferences.options.first() }
         viewModelScope.launch {
             merge(camera.autoShutter, camera.features, progress, options).collect { if (isPhotoDue()) capture() }
         }
@@ -161,12 +165,14 @@ internal class ScanViewModel @AssistedInject constructor(
 
     fun focusOn(x: Float, y: Float) = camera.focusOn(x, y)
 
-    fun toggleAutoCapture() {
-        viewModelScope.launch { preferences.update { it.copy(autoCapture = !it.autoCapture) } }
-    }
+    fun toggleAutoCapture() = change { it.copy(autoCapture = !it.autoCapture) }
 
-    fun setBatch(batch: Boolean) {
-        viewModelScope.launch { preferences.update { it.copy(batch = batch) } }
+    fun setBatch(batch: Boolean) = change { it.copy(batch = batch) }
+
+    private fun change(change: (ScanOptions) -> ScanOptions) {
+        val changed = change(options.value ?: return)
+        options.value = changed
+        viewModelScope.launch { preferences.update { changed } }
     }
 
     fun dismissProblem() = progress.update { it.copy(problem = null) }

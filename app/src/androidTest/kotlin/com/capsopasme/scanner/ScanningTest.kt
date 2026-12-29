@@ -37,6 +37,8 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
 import org.junit.runner.RunWith
 
 /** Scans with a real camera pipeline, from the empty library to a finished PDF. */
@@ -47,6 +49,13 @@ class ScanningTest {
 
     @get:Rule
     val rules: RuleChain = RuleChain.outerRule(GrantPermissionRule.grant(Manifest.permission.CAMERA)).around(compose)
+        .around(
+            // Shows what the screen looked like when something went wrong.
+            object : TestWatcher() {
+                override fun failed(e: Throwable, description: Description) =
+                    screenshot("failed-${description.methodName}", waitUntilIdle = false)
+            },
+        )
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val access by lazy {
@@ -66,9 +75,9 @@ class ScanningTest {
     }
 
     /** Keeps a picture for CI to upload. */
-    private fun screenshot(name: String) {
+    private fun screenshot(name: String, waitUntilIdle: Boolean = true) {
         val folder = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir") ?: return
-        compose.waitForIdle()
+        if (waitUntilIdle) compose.waitForIdle()
         Thread.sleep(SETTLE_MS) // Until what was drawn has reached the display.
         val picture = instrumentation.uiAutomation.takeScreenshot() ?: return
         File(folder).mkdirs()
